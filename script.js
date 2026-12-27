@@ -9,6 +9,12 @@ const closeInstructionsBtn = document.getElementById("closeInstructionsBtn");
 const soundBtn = document.getElementById("soundBtn");
 const soundIcon = document.getElementById("soundIcon");
 const soundLabel = document.getElementById("soundLabel");
+const touchControls = document.getElementById("touchControls");
+const btnLeft = document.getElementById("btnLeft");
+const btnRight = document.getElementById("btnRight");
+const btnAccel = document.getElementById("btnAccel");
+const btnBrake = document.getElementById("btnBrake");
+const btnDrift = document.getElementById("btnDrift");
 
 const TRACK_CONFIG = {
   lanes: 3,
@@ -40,7 +46,10 @@ const keys = {
   right: false,
   up: false,
   down: false,
+  drift: false,
 };
+
+const driftMarks = [];
 
 const gameState = {
   mode: "menu", // "menu" | "playing"
@@ -111,6 +120,7 @@ function showMenu() {
   gameState.mode = "menu";
   mainMenu.classList.remove("hidden");
   instructionsModal.classList.add("hidden");
+  touchControls.classList.add("hidden");
 }
 
 function startGame() {
@@ -121,8 +131,10 @@ function startGame() {
   playerCar.vx = 0;
   playerCar.angle = 0;
   playerCar.speed = TRACK_CONFIG.baseSpeed;
+  driftMarks.length = 0;
   mainMenu.classList.add("hidden");
   instructionsModal.classList.add("hidden");
+  touchControls.classList.remove("hidden");
 }
 
 function openInstructions() {
@@ -162,10 +174,22 @@ function update(dt) {
     // Lateral steering with smooth acceleration & damping
     const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     playerCar.steerInput = moveDir;
-    const maxLateralSpeed = 380;
+    const isDrifting = keys.drift && Math.abs(moveDir) > 0;
+    const maxLateralSpeed = isDrifting ? 510 : 380;
+    const response = isDrifting ? 7.5 : 11;
     const targetVx = moveDir * maxLateralSpeed;
-    playerCar.vx += (targetVx - playerCar.vx) * Math.min(1, dt * 11);
+    playerCar.vx += (targetVx - playerCar.vx) * Math.min(1, dt * response);
     playerCar.offsetX += playerCar.vx * dt;
+
+    if (isDrifting) {
+      // Slight speed scrub while drifting
+      playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - 90 * dt);
+      const carX = bounds.left + bounds.roadWidth / 2 + playerCar.offsetX;
+      const carY = canvas.height * playerCar.yRatio + playerCar.height * 0.34;
+      driftMarks.push({ x: carX - 18, y: carY, alpha: 0.55 });
+      driftMarks.push({ x: carX + 18, y: carY, alpha: 0.55 });
+      if (driftMarks.length > 90) driftMarks.splice(0, 2);
+    }
 
     // Clamp car within road boundaries
     const maxOffset = bounds.roadWidth / 2 - playerCar.width / 2 - 12;
@@ -177,12 +201,21 @@ function update(dt) {
       playerCar.vx = 0;
     }
 
-    // Smooth rotation based on lateral velocity
-    playerCar.targetAngle = (playerCar.vx / maxLateralSpeed) * 0.24;
+    // Smooth rotation based on lateral velocity (extra tilt when drifting)
+    const maxTilt = isDrifting ? 0.38 : 0.24;
+    playerCar.targetAngle = (playerCar.vx / maxLateralSpeed) * maxTilt;
     playerCar.angle += (playerCar.targetAngle - playerCar.angle) * Math.min(1, dt * 12);
   } else {
     playerCar.vx = 0;
     playerCar.angle *= 0.9;
+  }
+
+  for (let i = driftMarks.length - 1; i >= 0; i--) {
+    driftMarks[i].y += speed * dt;
+    driftMarks[i].alpha -= dt * 0.9;
+    if (driftMarks[i].alpha <= 0 || driftMarks[i].y > canvas.height + 20) {
+      driftMarks.splice(i, 1);
+    }
   }
 
   gameState.scrollY += speed * dt;
@@ -633,6 +666,13 @@ function drawPlayerCar(bounds) {
   ctx.restore();
 }
 
+function drawDriftMarks() {
+  for (const m of driftMarks) {
+    ctx.fillStyle = `rgba(255, 42, 133, ${m.alpha})`;
+    ctx.fillRect(m.x - 3, m.y - 6, 6, 12);
+  }
+}
+
 function draw() {
   const bounds = getTrackBounds();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -642,6 +682,7 @@ function draw() {
     drawSceneryItem(item, bounds);
   }
   drawTrack(bounds);
+  drawDriftMarks();
   drawStartAndFinishLines(bounds);
   drawPlayerCar(bounds);
   drawAtmosphere(bounds);
@@ -674,6 +715,10 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
   if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.up = true;
   if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = true;
+  if (e.key === " " || e.key === "Shift") {
+    keys.drift = true;
+    if (e.key === " " && gameState.mode === "playing") e.preventDefault();
+  }
 });
 
 window.addEventListener("keyup", (e) => {
@@ -681,7 +726,31 @@ window.addEventListener("keyup", (e) => {
   if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
   if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.up = false;
   if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = false;
+  if (e.key === " " || e.key === "Shift") keys.drift = false;
 });
+
+function bindTouchButton(el, keyName) {
+  const activate = (e) => {
+    e.preventDefault();
+    keys[keyName] = true;
+    el.classList.add("active");
+  };
+  const deactivate = (e) => {
+    e.preventDefault();
+    keys[keyName] = false;
+    el.classList.remove("active");
+  };
+  el.addEventListener("pointerdown", activate);
+  el.addEventListener("pointerup", deactivate);
+  el.addEventListener("pointercancel", deactivate);
+  el.addEventListener("pointerleave", deactivate);
+}
+
+bindTouchButton(btnLeft, "left");
+bindTouchButton(btnRight, "right");
+bindTouchButton(btnAccel, "up");
+bindTouchButton(btnBrake, "down");
+bindTouchButton(btnDrift, "drift");
 
 window.addEventListener("resize", resizeCanvas);
 initAtmosphere();

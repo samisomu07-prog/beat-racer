@@ -182,3 +182,90 @@ body {
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.25);
 }
+
+/* Mobile / Touch Controls */
+.touch-controls {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 0 20px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.touch-controls.hidden {
+  display: none;
+}
+
+.touch-group {
+  display: flex;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.touch-btn {
+  min-width: 60px;
+  height: 60px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  background: rgba(12, 16, 34, 0.68);
+  color: #eaf6ff;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  backdrop-filter: blur(4px);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.touch-btn.active,
+.touch-btn:active {
+  transform: scale(0.94);
+  background: rgba(0, 240, 255, 0.35);
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.45);
+}
+
+.touch-drift {
+  font-size: 0.85rem;
+  border-color: rgba(255, 42, 133, 0.6);
+  color: #ff8cc0;
+}
+
+.touch-drift.active,
+.touch-drift:active {
+  background: rgba(255, 42, 133, 0.4);
+  box-shadow: 0 0 16px rgba(255, 42, 133, 0.55);
+}
+
+.touch-accel {
+  border-color: rgba(0, 255, 170, 0.55);
+  color: #9effdd;
+}
+
+.touch-brake {
+  border-color: rgba(255, 180, 60, 0.55);
+  color: #ffd791;
+}
+
+@media (max-width: 600px) {
+  .touch-controls {
+    bottom: 14px;
+    padding: 0 12px;
+  }
+  .touch-btn {
+    min-width: 52px;
+    height: 52px;
+    font-size: 1rem;
+  }
+  .touch-group {
+    gap: 8px;
+  }
+}
