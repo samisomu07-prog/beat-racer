@@ -78,6 +78,12 @@ const envSwitch = {
   timer: 0,
   pulse: 0,
 };
+
+const resource = {
+  energy: 100,
+  maxEnergy: 100,
+  depleted: false,
+};
 const driftState = {
   active: false,
   onBeat: false,
@@ -265,6 +271,8 @@ function startGame() {
   envSwitch.active = false;
   envSwitch.timer = 0;
   envSwitch.pulse = 0;
+  resource.energy = 100;
+  resource.depleted = false;
 
   // Reset rhythm state
   rhythm.beatInterval = 60 / RHYTHM_CONFIG.bpm;
@@ -330,6 +338,7 @@ function triggerBeatAction() {
     const pts = 100 * rhythm.multiplier;
     rhythm.score += pts;
     playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 90);
+    resource.energy = Math.min(resource.maxEnergy, resource.energy + 12);
     rhythm.perfFlash = 1;
     rhythm.feedbackText = `PERFECT BOOST! +${pts}`;
     rhythm.feedbackColor = "#00f0ff";
@@ -407,15 +416,32 @@ function update(dt) {
       }
     }
 
-    // Acceleration / braking
+    // Level 2+ strict energy resource management
+    const useResource = gameState.level >= 2;
     const accel = 420;
-    if (keys.up) {
+    if (keys.up && (!useResource || resource.energy > 1)) {
       playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + accel * dt);
+      if (useResource) {
+        resource.energy = Math.max(0, resource.energy - 14 * dt);
+      }
     } else if (keys.down) {
       playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - accel * dt);
     } else {
       // Gently ease back toward base cruising speed
       playerCar.speed += (TRACK_CONFIG.baseSpeed - playerCar.speed) * Math.min(1, dt * 2.5);
+    }
+
+    if (useResource) {
+      if (keys.drift && Math.abs((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) > 0 && resource.energy > 1) {
+        resource.energy = Math.max(0, resource.energy - 18 * dt);
+      } else if (!keys.up) {
+        // Gentle passive recharge when not boosting/drifting
+        resource.energy = Math.min(resource.maxEnergy, resource.energy + 5.5 * dt);
+      }
+      resource.depleted = resource.energy <= 1;
+      if (resource.depleted) {
+        playerCar.speed = Math.min(playerCar.speed, TRACK_CONFIG.minSpeed + 70);
+      }
     }
     speed = playerCar.speed;
 
@@ -1143,6 +1169,33 @@ function drawPlayingHUD() {
   ctx.fillStyle = spGrad;
   ctx.fillRect(spX + 12, spY + 48, (spW - 24) * speedRatio, 8);
   ctx.restore();
+
+  // Level 2+ Energy Resource Cap Bar (below speedometer)
+  if (gameState.level >= 2) {
+    const enY = spY + spH + 10;
+    const enRatio = Math.max(0, Math.min(1, resource.energy / resource.maxEnergy));
+    ctx.save();
+    ctx.fillStyle = "rgba(10, 12, 24, 0.8)";
+    ctx.strokeStyle = resource.depleted ? "rgba(255, 77, 125, 0.9)" : "rgba(255, 209, 102, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(spX, enY, spW, 38);
+    ctx.strokeRect(spX, enY, spW, 38);
+
+    ctx.fillStyle = resource.depleted ? "#ff4d7d" : "#ffd166";
+    ctx.font = "bold 10px 'Segoe UI', sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(
+      resource.depleted ? "LOW ENERGY!" : `ENERGY ${Math.round(resource.energy)}/${resource.maxEnergy}`,
+      spX + 12,
+      enY + 14
+    );
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.fillRect(spX + 12, enY + 22, spW - 24, 7);
+    ctx.fillStyle = resource.depleted ? "#ff4d7d" : "#ffd166";
+    ctx.fillRect(spX + 12, enY + 22, (spW - 24) * enRatio, 7);
+    ctx.restore();
+  }
 }
 
 function drawPlayerCar(bounds) {
