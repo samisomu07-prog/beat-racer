@@ -3,11 +3,44 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Beat Racer</title>
+  <title>Beat Racer — G0362</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <canvas id="gameCanvas"></canvas>
+
+  <!-- Main Menu Overlay -->
+  <div id="mainMenu" class="overlay">
+    <div class="menu-card">
+      <div class="game-id">GAME ID: G0362</div>
+      <h1 class="title">BEAT RACER</h1>
+      <p class="subtitle">Ride the Rhythm. Dodge the Beat.</p>
+
+      <div class="menu-buttons">
+        <button id="startBtn" class="btn btn-primary" type="button">Start Game</button>
+        <button id="instructionsBtn" class="btn btn-secondary" type="button">Instructions</button>
+        <button id="soundBtn" class="btn btn-toggle" type="button" aria-pressed="true">
+          <span id="soundIcon">🔊</span>
+          <span id="soundLabel">Sound: ON</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Instructions Modal -->
+  <div id="instructionsModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="instructionsTitle">
+    <div class="menu-card modal-card">
+      <h2 id="instructionsTitle" class="modal-title">How to Play</h2>
+      <ul class="instructions-list">
+        <li><strong>Move:</strong> Use Arrow Keys (← / →) or A / D to switch lanes.</li>
+        <li><strong>Rhythm:</strong> Hit beat notes in sync with the music to build combos.</li>
+        <li><strong>Dodge:</strong> Avoid obstacles to keep your streak alive.</li>
+        <li><strong>Pause / Menu:</strong> Press <kbd>Esc</kbd> to return to the menu.</li>
+      </ul>
+      <button id="closeInstructionsBtn" class="btn btn-primary" type="button">Back</button>
+    </div>
+  </div>
+
   <script src="script.js"></script>
 </body>
 </html>
