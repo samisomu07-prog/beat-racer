@@ -50,6 +50,14 @@ const keys = {
 };
 
 const driftMarks = [];
+const driftState = {
+  active: false,
+  onBeat: false,
+  duration: 0,
+  successfulDrifts: 0,
+  sparks: [],
+  smoke: [],
+};
 
 const RHYTHM_CONFIG = {
   bpm: 120,
@@ -155,6 +163,12 @@ function startGame() {
   playerCar.angle = 0;
   playerCar.speed = TRACK_CONFIG.baseSpeed;
   driftMarks.length = 0;
+  driftState.active = false;
+  driftState.onBeat = false;
+  driftState.duration = 0;
+  driftState.successfulDrifts = 0;
+  driftState.sparks.length = 0;
+  driftState.smoke.length = 0;
 
   // Reset rhythm state
   rhythm.timer = 0;
@@ -292,20 +306,85 @@ function update(dt) {
     const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     playerCar.steerInput = moveDir;
     const isDrifting = keys.drift && Math.abs(moveDir) > 0;
-    const maxLateralSpeed = isDrifting ? 510 : 380;
-    const response = isDrifting ? 7.5 : 11;
+    const maxLateralSpeed = isDrifting ? 530 : 380;
+    const response = isDrifting ? 6.5 : 11;
     const targetVx = moveDir * maxLateralSpeed;
     playerCar.vx += (targetVx - playerCar.vx) * Math.min(1, dt * response);
     playerCar.offsetX += playerCar.vx * dt;
 
     if (isDrifting) {
-      // Slight speed scrub while drifting
-      playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - 90 * dt);
+      if (!driftState.active) {
+        driftState.active = true;
+        driftState.duration = 0;
+        const timeIntoBeat = rhythm.beatPhase * rhythm.beatInterval;
+        const error = Math.min(timeIntoBeat, rhythm.beatInterval - timeIntoBeat);
+        driftState.onBeat = error <= RHYTHM_CONFIG.goodWindow;
+      }
+      driftState.duration += dt;
+
+      // Less speed scrub when drifting on the beat
+      const scrub = driftState.onBeat ? 40 : 100;
+      playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - scrub * dt);
+
       const carX = bounds.left + bounds.roadWidth / 2 + playerCar.offsetX;
       const carY = canvas.height * playerCar.yRatio + playerCar.height * 0.34;
       driftMarks.push({ x: carX - 18, y: carY, alpha: 0.55 });
       driftMarks.push({ x: carX + 18, y: carY, alpha: 0.55 });
       if (driftMarks.length > 90) driftMarks.splice(0, 2);
+
+      // Drift sparks & smoke animations
+      if (Math.random() < 0.75) {
+        driftState.sparks.push({
+          x: carX + (Math.random() > 0.5 ? 18 : -18),
+          y: carY,
+          vx: -moveDir * (60 + Math.random() * 120) + (Math.random() - 0.5) * 40,
+          vy: 140 + Math.random() * 120,
+          life: 0.3 + Math.random() * 0.2,
+          color: driftState.onBeat ? "#00f0ff" : "#ff2a85",
+        });
+      }
+      if (Math.random() < 0.5) {
+        driftState.smoke.push({
+          x: carX + (Math.random() > 0.5 ? 18 : -18),
+          y: carY + 4,
+          r: 6 + Math.random() * 6,
+          alpha: 0.38,
+        });
+      }
+    } else if (driftState.active) {
+      // Completing a meaningful drift counts as a successful drift action
+      if (driftState.duration >= 0.22) {
+        driftState.successfulDrifts += 1;
+        const driftBonus = driftState.onBeat ? 150 : 75;
+        rhythm.score += driftBonus;
+        rhythm.feedbackText = driftState.onBeat
+          ? `BEAT DRIFT! +${driftBonus}`
+          : `DRIFT! +${driftBonus}`;
+        rhythm.feedbackColor = driftState.onBeat ? "#00f0ff" : "#ff8cc0";
+        rhythm.feedbackTimer = 0.65;
+        if (driftState.onBeat) {
+          playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 60);
+          rhythm.perfFlash = 0.8;
+        }
+      }
+      driftState.active = false;
+      driftState.duration = 0;
+    }
+
+    // Update sparks & smoke
+    for (let i = driftState.sparks.length - 1; i >= 0; i--) {
+      const sp = driftState.sparks[i];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.life -= dt;
+      if (sp.life <= 0) driftState.sparks.splice(i, 1);
+    }
+    for (let i = driftState.smoke.length - 1; i >= 0; i--) {
+      const sm = driftState.smoke[i];
+      sm.y += speed * dt * 0.65;
+      sm.r += dt * 22;
+      sm.alpha -= dt * 0.85;
+      if (sm.alpha <= 0) driftState.smoke.splice(i, 1);
     }
 
     // Clamp car within road boundaries
@@ -730,7 +809,7 @@ function drawPlayingHUD() {
   ctx.fillStyle = "#00f0ff";
   ctx.font = "bold 13px 'Segoe UI', sans-serif";
   ctx.fillText(
-    `SCORE: ${rhythm.score}   •   COMBO: ${rhythm.combo}x`,
+    `SCORE: ${rhythm.score}   •   COMBO: ${rhythm.combo}x   •   DRIFTS: ${driftState.successfulDrifts}`,
     canvas.width / 2,
     y + 44
   );
@@ -913,6 +992,18 @@ function drawDriftMarks() {
     ctx.fillStyle = `rgba(255, 42, 133, ${m.alpha})`;
     ctx.fillRect(m.x - 3, m.y - 6, 6, 12);
   }
+  for (const sm of driftState.smoke) {
+    ctx.fillStyle = `rgba(210, 225, 255, ${sm.alpha})`;
+    ctx.beginPath();
+    ctx.arc(sm.x, sm.y, sm.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const sp of driftState.sparks) {
+    ctx.fillStyle = sp.color;
+    ctx.globalAlpha = Math.min(1, sp.life * 3);
+    ctx.fillRect(sp.x - 2, sp.y - 2, 4, 4);
+  }
+  ctx.globalAlpha = 1;
 }
 
 function draw() {
