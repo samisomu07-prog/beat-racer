@@ -51,6 +51,28 @@ const keys = {
 
 const driftMarks = [];
 
+const RHYTHM_CONFIG = {
+  bpm: 120,
+  perfectWindow: 0.14, // seconds from exact beat
+  goodWindow: 0.24,
+};
+
+const rhythm = {
+  beatInterval: 60 / RHYTHM_CONFIG.bpm,
+  timer: 0,
+  beatIndex: 0,
+  beatPhase: 0,     // 0 -> 1 between beats
+  beatPulse: 0,     // 1 -> 0 spike on each beat
+  lastHitBeat: -1,  // prevent double-scoring same beat
+  score: 0,
+  combo: 0,
+  maxCombo: 0,
+  feedbackText: "",
+  feedbackColor: "#00f0ff",
+  feedbackTimer: 0,
+  audioCtx: null,
+};
+
 const gameState = {
   mode: "menu", // "menu" | "playing"
   soundEnabled: true,
@@ -132,9 +154,82 @@ function startGame() {
   playerCar.angle = 0;
   playerCar.speed = TRACK_CONFIG.baseSpeed;
   driftMarks.length = 0;
+
+  // Reset rhythm state
+  rhythm.timer = 0;
+  rhythm.beatIndex = 0;
+  rhythm.beatPhase = 0;
+  rhythm.beatPulse = 1;
+  rhythm.lastHitBeat = -1;
+  rhythm.score = 0;
+  rhythm.combo = 0;
+  rhythm.maxCombo = 0;
+  rhythm.feedbackText = "";
+  rhythm.feedbackTimer = 0;
+
+  if (!rhythm.audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+    rhythm.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (rhythm.audioCtx && rhythm.audioCtx.state === "suspended") {
+    rhythm.audioCtx.resume();
+  }
+
   mainMenu.classList.add("hidden");
   instructionsModal.classList.add("hidden");
   touchControls.classList.remove("hidden");
+}
+
+function playBeatKick() {
+  if (!gameState.soundEnabled || !rhythm.audioCtx) return;
+  const now = rhythm.audioCtx.currentTime;
+  const osc = rhythm.audioCtx.createOscillator();
+  const gain = rhythm.audioCtx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(135, now);
+  osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
+  gain.gain.setValueAtTime(0.18, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+  osc.connect(gain);
+  gain.connect(rhythm.audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 0.12);
+}
+
+function triggerBeatAction() {
+  if (gameState.mode !== "playing") return;
+
+  // Distance to nearest beat in seconds
+  const timeIntoBeat = rhythm.beatPhase * rhythm.beatInterval;
+  const distToPrev = timeIntoBeat;
+  const distToNext = rhythm.beatInterval - timeIntoBeat;
+  const nearestBeat = distToPrev <= distToNext ? rhythm.beatIndex : rhythm.beatIndex + 1;
+  const error = Math.min(distToPrev, distToNext);
+
+  if (nearestBeat === rhythm.lastHitBeat) return;
+  rhythm.lastHitBeat = nearestBeat;
+
+  if (error <= RHYTHM_CONFIG.perfectWindow) {
+    rhythm.combo += 1;
+    rhythm.maxCombo = Math.max(rhythm.maxCombo, rhythm.combo);
+    const pts = 100 * Math.min(4, 1 + Math.floor(rhythm.combo / 5));
+    rhythm.score += pts;
+    playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 55);
+    rhythm.feedbackText = `PERFECT! +${pts}`;
+    rhythm.feedbackColor = "#00f0ff";
+  } else if (error <= RHYTHM_CONFIG.goodWindow) {
+    rhythm.combo += 1;
+    rhythm.maxCombo = Math.max(rhythm.maxCombo, rhythm.combo);
+    const pts = 50;
+    rhythm.score += pts;
+    playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 25);
+    rhythm.feedbackText = `GOOD +${pts}`;
+    rhythm.feedbackColor = "#9effdd";
+  } else {
+    rhythm.combo = 0;
+    rhythm.feedbackText = "MISS";
+    rhythm.feedbackColor = "#ff4d7d";
+  }
+  rhythm.feedbackTimer = 0.65;
 }
 
 function openInstructions() {
@@ -159,6 +254,20 @@ function update(dt) {
 
   let speed = TRACK_CONFIG.menuSpeed;
   if (gameState.mode === "playing") {
+    // Advance rhythm beat clock
+    rhythm.timer += dt;
+    while (rhythm.timer >= rhythm.beatInterval) {
+      rhythm.timer -= rhythm.beatInterval;
+      rhythm.beatIndex += 1;
+      rhythm.beatPulse = 1;
+      playBeatKick();
+    }
+    rhythm.beatPhase = rhythm.timer / rhythm.beatInterval;
+    rhythm.beatPulse = Math.max(0, rhythm.beatPulse - dt * 3.8);
+    if (rhythm.feedbackTimer > 0) {
+      rhythm.feedbackTimer = Math.max(0, rhythm.feedbackTimer - dt);
+    }
+
     // Acceleration / braking
     const accel = 420;
     if (keys.up) {
@@ -505,6 +614,77 @@ function drawAtmosphere(bounds) {
   ctx.fillRect(0, 0, w, h);
 }
 
+function drawBeatIndicator() {
+  if (gameState.mode !== "playing") return;
+
+  const w = canvas.width;
+  const h = canvas.height;
+  const barW = Math.min(340, w - 40);
+  const cx = w / 2;
+  const cy = h - 38;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 12, 24, 0.82)";
+  ctx.strokeStyle = `rgba(0, 240, 255, ${0.35 + rhythm.beatPulse * 0.6})`;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(cx - barW / 2 - 14, cy - 18, barW + 28, 36, 18);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.fillRect(cx - barW / 2, cy - 2, barW, 4);
+
+  const beatsToShow = 2;
+  for (let i = 0; i < beatsToShow; i++) {
+    const progress = (rhythm.beatPhase + (beatsToShow - 1 - i)) / beatsToShow;
+    const dx = (1 - progress) * (barW / 2);
+    const alpha = 0.35 + progress * 0.65;
+    ctx.fillStyle = `rgba(255, 42, 133, ${alpha})`;
+
+    for (const side of [-1, 1]) {
+      const bx = cx + side * dx;
+      ctx.beginPath();
+      ctx.moveTo(bx, cy - 8);
+      ctx.lineTo(bx + 6, cy);
+      ctx.lineTo(bx, cy + 8);
+      ctx.lineTo(bx - 6, cy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  const ringR = 10 + rhythm.beatPulse * 5;
+  ctx.strokeStyle = "#00f0ff";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = `rgba(0, 240, 255, ${0.25 + rhythm.beatPulse * 0.55})`;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBeatFeedback(bounds) {
+  if (gameState.mode !== "playing" || rhythm.feedbackTimer <= 0) return;
+
+  const alpha = Math.min(1, rhythm.feedbackTimer * 2);
+  const rise = (0.65 - rhythm.feedbackTimer) * 45;
+  const cx = bounds.left + bounds.roadWidth / 2 + playerCar.offsetX;
+  const cy = canvas.height * playerCar.yRatio - 68 - rise;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = rhythm.feedbackColor;
+  ctx.font = "900 20px 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = rhythm.feedbackColor;
+  ctx.shadowBlur = 12;
+  ctx.fillText(rhythm.feedbackText, cx, cy);
+  ctx.restore();
+}
+
 function drawPlayingHUD() {
   if (gameState.mode !== "playing") return;
 
@@ -518,8 +698,8 @@ function drawPlayingHUD() {
   ctx.fillStyle = "rgba(10, 12, 24, 0.78)";
   ctx.strokeStyle = "rgba(0, 240, 255, 0.45)";
   ctx.lineWidth = 1.5;
-  ctx.fillRect(x - 16, y - 14, barW + 32, 54);
-  ctx.strokeRect(x - 16, y - 14, barW + 32, 54);
+  ctx.fillRect(x - 16, y - 14, barW + 32, 68);
+  ctx.strokeRect(x - 16, y - 14, barW + 32, 68);
 
   ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
   ctx.fillRect(x, y, barW, barH);
@@ -534,9 +714,17 @@ function drawPlayingHUD() {
   ctx.font = "bold 12px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(
-    `TRACK ${Math.round(progress * 100)}%   •   ESC: MENU`,
+    `TRACK ${Math.round(progress * 100)}%   •   ${RHYTHM_CONFIG.bpm} BPM   •   ESC: MENU`,
     canvas.width / 2,
-    y + 26
+    y + 24
+  );
+
+  ctx.fillStyle = "#00f0ff";
+  ctx.font = "bold 13px 'Segoe UI', sans-serif";
+  ctx.fillText(
+    `SCORE: ${rhythm.score}   •   COMBO: ${rhythm.combo}x`,
+    canvas.width / 2,
+    y + 44
   );
   ctx.restore();
 }
@@ -685,8 +873,10 @@ function draw() {
   drawDriftMarks();
   drawStartAndFinishLines(bounds);
   drawPlayerCar(bounds);
+  drawBeatFeedback(bounds);
   drawAtmosphere(bounds);
   drawPlayingHUD();
+  drawBeatIndicator();
 }
 
 let lastTime = performance.now();
@@ -711,11 +901,18 @@ window.addEventListener("keydown", (e) => {
       showMenu();
     }
   }
-  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
-  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+    if (!keys.left) triggerBeatAction();
+    keys.left = true;
+  }
+  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+    if (!keys.right) triggerBeatAction();
+    keys.right = true;
+  }
   if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.up = true;
   if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = true;
   if (e.key === " " || e.key === "Shift") {
+    if (!keys.drift) triggerBeatAction();
     keys.drift = true;
     if (e.key === " " && gameState.mode === "playing") e.preventDefault();
   }
