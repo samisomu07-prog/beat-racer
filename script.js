@@ -72,6 +72,12 @@ const collisionState = {
   spawnTimer: 1.2,
   hits: 0,
 };
+
+const envSwitch = {
+  active: false,
+  timer: 0,
+  pulse: 0,
+};
 const driftState = {
   active: false,
   onBeat: false,
@@ -256,6 +262,9 @@ function startGame() {
   collisionState.shakeIntensity = 0;
   collisionState.spawnTimer = 1.2;
   collisionState.hits = 0;
+  envSwitch.active = false;
+  envSwitch.timer = 0;
+  envSwitch.pulse = 0;
 
   // Reset rhythm state
   rhythm.beatInterval = 60 / RHYTHM_CONFIG.bpm;
@@ -389,6 +398,14 @@ function update(dt) {
     if (collisionState.shakeTimer > 0) {
       collisionState.shakeTimer = Math.max(0, collisionState.shakeTimer - dt);
     }
+    if (envSwitch.active) {
+      envSwitch.timer -= dt;
+      envSwitch.pulse = Math.max(0, envSwitch.pulse - dt * 2.5);
+      if (envSwitch.timer <= 0) {
+        envSwitch.active = false;
+        envSwitch.timer = 0;
+      }
+    }
 
     // Acceleration / braking
     const accel = 420;
@@ -509,8 +526,10 @@ function update(dt) {
       const lane = Math.floor(Math.random() * TRACK_CONFIG.lanes);
       const roll = Math.random();
       let type = roll > 0.45 ? "barrier" : "cone";
-      if (gameState.level >= 2 && roll < 0.28) {
+      if (gameState.level >= 2 && roll < 0.22) {
         type = "boost"; // dynamic road boost pad
+      } else if (gameState.level >= 2 && roll < 0.34) {
+        type = "switch"; // secondary environmental switch
       } else if (gameState.level >= 2 && roll > 0.78) {
         type = "sweeper"; // moving obstacle
       }
@@ -554,6 +573,20 @@ function update(dt) {
             rhythm.feedbackText = "BOOST PAD! +100";
             rhythm.feedbackColor = "#00ffaa";
             rhythm.feedbackTimer = 0.65;
+          } else if (ob.type === "switch") {
+            ob.hit = true;
+            const timeIntoBeat = rhythm.beatPhase * rhythm.beatInterval;
+            const onBeat = Math.min(timeIntoBeat, rhythm.beatInterval - timeIntoBeat) <= RHYTHM_CONFIG.goodWindow;
+            envSwitch.active = true;
+            envSwitch.timer = onBeat ? 9 : 6;
+            envSwitch.pulse = 1;
+            const pts = onBeat ? 200 : 100;
+            rhythm.score += pts;
+            playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 70);
+            rhythm.perfFlash = 1;
+            rhythm.feedbackText = onBeat ? `OVERDRIVE! +${pts}` : `SWITCH ON +${pts}`;
+            rhythm.feedbackColor = "#ffd166";
+            rhythm.feedbackTimer = 0.85;
           } else if (collisionState.invulnTimer <= 0) {
             ob.hit = true;
             rhythm.score = Math.max(0, rhythm.score - 50);
@@ -906,7 +939,12 @@ function drawAtmosphere(bounds) {
     ctx.globalAlpha = 1;
   }
 
-  // Soft vignette for racing atmosphere
+  // Soft vignette for racing atmosphere (golden glow in Overdrive)
+  if (envSwitch.active) {
+    ctx.strokeStyle = `rgba(255, 209, 102, ${0.35 + 0.25 * Math.sin(gameState.time * 8)})`;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+  }
   const vig = ctx.createRadialGradient(w / 2, h / 2, h * 0.32, w / 2, h / 2, Math.max(w, h) * 0.72);
   vig.addColorStop(0, "rgba(0, 0, 0, 0)");
   vig.addColorStop(1, "rgba(4, 5, 12, 0.58)");
@@ -1289,6 +1327,23 @@ function drawObstacles(bounds) {
         ctx.lineTo(18, cy + 6);
       }
       ctx.stroke();
+    } else if (ob.type === "switch") {
+      // Glowing golden environmental switch diamond
+      ctx.fillStyle = "rgba(255, 209, 102, 0.22)";
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -ob.height * 0.65);
+      ctx.lineTo(ob.width * 0.45, 0);
+      ctx.lineTo(0, ob.height * 0.65);
+      ctx.lineTo(-ob.width * 0.45, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#fff3cc";
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
     } else if (ob.type === "sweeper") {
       // Moving amber hazard drone
       ctx.fillStyle = "#1b1428";
