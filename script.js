@@ -472,7 +472,8 @@ function update(dt) {
         type: Math.random() > 0.45 ? "barrier" : "cone",
         hit: false,
       });
-      collisionState.spawnTimer = 1.15 + Math.random() * 0.9;
+      const levelRate = gameState.level === 1 ? 1.9 : gameState.level === 2 ? 1.4 : 1.05;
+      collisionState.spawnTimer = levelRate + Math.random() * 0.65;
     }
 
     const carX = bounds.left + bounds.roadWidth / 2 + playerCar.offsetX;
@@ -1213,6 +1214,43 @@ function drawObstacles(bounds) {
   }
 }
 
+function drawLevel1Guide() {
+  if (gameState.mode !== "playing" || gameState.level !== 1) return;
+
+  const prog = gameState.distance / TRACK_CONFIG.raceDistance;
+  let tip = "";
+  if (prog < 0.09) {
+    tip = "STAGE 1  •  WATCH THE BEAT BAR AT THE BOTTOM";
+  } else if (prog < 0.19) {
+    tip = "TIP: PRESS ▲ / W ON THE BEAT TO BOOST SPEED";
+  } else if (prog < 0.27) {
+    tip = "TIP: HOLD SPACE + ◀ / ▶ TO DRIFT ON BEAT";
+  } else {
+    tip = "CHALLENGE: DODGE BARRIERS & KEEP YOUR COMBO";
+  }
+
+  ctx.save();
+  ctx.font = "bold 13px 'Segoe UI', sans-serif";
+  const textW = ctx.measureText(tip).width;
+  const cx = canvas.width / 2;
+  const cy = 112;
+  const boxW = textW + 32;
+
+  ctx.fillStyle = "rgba(10, 12, 24, 0.78)";
+  ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(cx - boxW / 2, cy - 16, boxW, 32, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#eaf6ff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(tip, cx, cy + 1);
+  ctx.restore();
+}
+
 function draw() {
   const bounds = getTrackBounds();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1237,6 +1275,7 @@ function draw() {
 
   drawAtmosphere(bounds);
   drawPlayingHUD();
+  drawLevel1Guide();
   drawBeatIndicator();
 }
 
