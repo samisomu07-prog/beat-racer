@@ -76,6 +76,3 @@ beat racer/
 5. GitHub will publish the live game URL within a minute or two.
 🎮 Play the Game
 
-Experience Beat Racer here:
-
-"Play BEAT RACER" (https://samisomu07-prog.github.io/beat-racer/)
