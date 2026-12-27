@@ -101,10 +101,12 @@ const rhythm = {
 };
 
 const gameState = {
-  mode: "menu", // "menu" | "playing"
+  mode: "menu", // "menu" | "playing" | "finished"
   soundEnabled: true,
   scrollY: 0,
   distance: 0,
+  elapsedTime: 0,
+  level: 1,
   time: 0,
   stars: [],
   scenery: [],
@@ -193,6 +195,8 @@ function finishRace() {
 function startGame() {
   gameState.mode = "playing";
   gameState.distance = 0;
+  gameState.elapsedTime = 0;
+  gameState.level = 1;
   gameState.scrollY = 0;
   playerCar.offsetX = 0;
   playerCar.vx = 0;
@@ -526,7 +530,10 @@ function update(dt) {
 
   gameState.scrollY += speed * dt;
   if (gameState.mode === "playing") {
+    gameState.elapsedTime += dt;
     gameState.distance = Math.min(TRACK_CONFIG.raceDistance, gameState.distance + speed * dt);
+    const prog = gameState.distance / TRACK_CONFIG.raceDistance;
+    gameState.level = prog < 0.34 ? 1 : prog < 0.67 ? 2 : 3;
     if (gameState.distance >= TRACK_CONFIG.raceDistance) {
       finishRace();
     }
@@ -910,11 +917,16 @@ function drawPlayingHUD() {
   ctx.fillStyle = fillGrad;
   ctx.fillRect(x, y, barW * progress, barH);
 
+  const mins = Math.floor(gameState.elapsedTime / 60);
+  const secs = Math.floor(gameState.elapsedTime % 60);
+  const tenths = Math.floor((gameState.elapsedTime % 1) * 10);
+  const timeStr = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${tenths}`;
+
   ctx.fillStyle = "#eaf6ff";
   ctx.font = "bold 12px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(
-    `TRACK ${Math.round(progress * 100)}%   •   ${RHYTHM_CONFIG.bpm} BPM   •   ESC: MENU`,
+    `LVL ${gameState.level}   •   ${timeStr}   •   ${RHYTHM_CONFIG.bpm} BPM`,
     canvas.width / 2,
     y + 24
   );
