@@ -15,6 +15,14 @@ const btnRight = document.getElementById("btnRight");
 const btnAccel = document.getElementById("btnAccel");
 const btnBrake = document.getElementById("btnBrake");
 const btnDrift = document.getElementById("btnDrift");
+const finishModal = document.getElementById("finishModal");
+const statScore = document.getElementById("statScore");
+const statBest = document.getElementById("statBest");
+const statMaxCombo = document.getElementById("statMaxCombo");
+const statDrifts = document.getElementById("statDrifts");
+const statHits = document.getElementById("statHits");
+const playAgainBtn = document.getElementById("playAgainBtn");
+const finishMenuBtn = document.getElementById("finishMenuBtn");
 
 const TRACK_CONFIG = {
   lanes: 3,
@@ -81,8 +89,10 @@ const rhythm = {
   beatPulse: 0,     // 1 -> 0 spike on each beat
   lastHitBeat: -1,  // prevent double-scoring same beat
   score: 0,
+  bestScore: Number(localStorage.getItem("beatRacerBestScore") || 0),
   combo: 0,
   maxCombo: 0,
+  multiplier: 1,
   feedbackText: "",
   feedbackColor: "#00f0ff",
   feedbackTimer: 0,
@@ -159,7 +169,25 @@ function showMenu() {
   gameState.mode = "menu";
   mainMenu.classList.remove("hidden");
   instructionsModal.classList.add("hidden");
+  finishModal.classList.add("hidden");
   touchControls.classList.add("hidden");
+}
+
+function finishRace() {
+  gameState.mode = "finished";
+  touchControls.classList.add("hidden");
+  if (rhythm.score > rhythm.bestScore) {
+    rhythm.bestScore = rhythm.score;
+    try {
+      localStorage.setItem("beatRacerBestScore", String(rhythm.bestScore));
+    } catch (_) {}
+  }
+  statScore.textContent = String(rhythm.score);
+  statBest.textContent = String(rhythm.bestScore);
+  statMaxCombo.textContent = `${rhythm.maxCombo}x`;
+  statDrifts.textContent = String(driftState.successfulDrifts);
+  statHits.textContent = String(collisionState.hits);
+  finishModal.classList.remove("hidden");
 }
 
 function startGame() {
@@ -193,6 +221,7 @@ function startGame() {
   rhythm.score = 0;
   rhythm.combo = 0;
   rhythm.maxCombo = 0;
+  rhythm.multiplier = 1;
   rhythm.feedbackText = "";
   rhythm.feedbackTimer = 0;
 
@@ -205,6 +234,7 @@ function startGame() {
 
   mainMenu.classList.add("hidden");
   instructionsModal.classList.add("hidden");
+  finishModal.classList.add("hidden");
   touchControls.classList.remove("hidden");
 }
 
@@ -240,7 +270,8 @@ function triggerBeatAction() {
   if (error <= RHYTHM_CONFIG.perfectWindow) {
     rhythm.combo += 1;
     rhythm.maxCombo = Math.max(rhythm.maxCombo, rhythm.combo);
-    const pts = 100 * Math.min(4, 1 + Math.floor(rhythm.combo / 5));
+    rhythm.multiplier = Math.min(4, 1 + Math.floor(rhythm.combo / 5));
+    const pts = 100 * rhythm.multiplier;
     rhythm.score += pts;
     playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 90);
     rhythm.perfFlash = 1;
@@ -249,14 +280,16 @@ function triggerBeatAction() {
   } else if (error <= RHYTHM_CONFIG.goodWindow) {
     rhythm.combo += 1;
     rhythm.maxCombo = Math.max(rhythm.maxCombo, rhythm.combo);
-    const pts = 50;
+    rhythm.multiplier = Math.min(4, 1 + Math.floor(rhythm.combo / 5));
+    const pts = 50 * rhythm.multiplier;
     rhythm.score += pts;
     playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 45);
     rhythm.perfFlash = 0.65;
-    rhythm.feedbackText = `GOOD +SPEED`;
+    rhythm.feedbackText = `GOOD +${pts}`;
     rhythm.feedbackColor = "#9effdd";
   } else {
     rhythm.combo = 0;
+    rhythm.multiplier = 1;
     playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - 75);
     rhythm.perfFlash = -1;
     rhythm.feedbackText = "MISS -SPEED";
@@ -494,6 +527,9 @@ function update(dt) {
   gameState.scrollY += speed * dt;
   if (gameState.mode === "playing") {
     gameState.distance = Math.min(TRACK_CONFIG.raceDistance, gameState.distance + speed * dt);
+    if (gameState.distance >= TRACK_CONFIG.raceDistance) {
+      finishRace();
+    }
   }
 
   const wrapH = canvas.height + 260;
@@ -892,6 +928,33 @@ function drawPlayingHUD() {
   );
   ctx.restore();
 
+  // Live Score panel (top-left)
+  const scW = 166;
+  const scH = 74;
+  const scX = 20;
+  const scY = 20;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 12, 24, 0.8)";
+  ctx.strokeStyle = "rgba(255, 42, 133, 0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(scX, scY, scW, scH);
+  ctx.strokeRect(scX, scY, scW, scH);
+
+  ctx.fillStyle = "rgba(234, 246, 255, 0.65)";
+  ctx.font = "bold 10px 'Segoe UI', sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("TOTAL SCORE", scX + 12, scY + 16);
+
+  ctx.fillStyle = "#00f0ff";
+  ctx.font = "900 22px 'Segoe UI', sans-serif";
+  ctx.fillText(`${rhythm.score}`, scX + 12, scY + 40);
+
+  ctx.fillStyle = "#ff8cc0";
+  ctx.font = "bold 11px 'Segoe UI', sans-serif";
+  ctx.fillText(`${rhythm.multiplier}x MULT  •  BEST ${Math.max(rhythm.bestScore, rhythm.score)}`, scX + 12, scY + 60);
+  ctx.restore();
+
   // Live Speedometer panel (top-right)
   const kmh = Math.round(playerCar.speed * 0.42);
   const speedRatio = Math.max(
@@ -1175,6 +1238,8 @@ function loop(now) {
 }
 
 startBtn.addEventListener("click", startGame);
+playAgainBtn.addEventListener("click", startGame);
+finishMenuBtn.addEventListener("click", showMenu);
 instructionsBtn.addEventListener("click", openInstructions);
 closeInstructionsBtn.addEventListener("click", closeInstructions);
 soundBtn.addEventListener("click", toggleSound);
@@ -1195,7 +1260,10 @@ window.addEventListener("keydown", (e) => {
     if (!keys.right) triggerBeatAction();
     keys.right = true;
   }
-  if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.up = true;
+  if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+    if (!keys.up) triggerBeatAction();
+    keys.up = true;
+  }
   if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = true;
   if (e.key === " " || e.key === "Shift") {
     if (!keys.drift) triggerBeatAction();

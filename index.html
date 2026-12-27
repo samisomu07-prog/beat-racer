@@ -41,6 +41,25 @@
     </div>
   </div>
 
+  <!-- Finish / Results Modal -->
+  <div id="finishModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="finishTitle">
+    <div class="menu-card">
+      <div class="game-id">RACE COMPLETE</div>
+      <h2 id="finishTitle" class="modal-title">FINISH LINE!</h2>
+      <ul class="instructions-list" id="finishStats">
+        <li><strong>Total Score:</strong> <span id="statScore">0</span></li>
+        <li><strong>Best Score:</strong> <span id="statBest">0</span></li>
+        <li><strong>Max Combo:</strong> <span id="statMaxCombo">0x</span></li>
+        <li><strong>Successful Drifts:</strong> <span id="statDrifts">0</span></li>
+        <li><strong>Collisions:</strong> <span id="statHits">0</span></li>
+      </ul>
+      <div class="menu-buttons">
+        <button id="playAgainBtn" class="btn btn-primary" type="button">Play Again</button>
+        <button id="finishMenuBtn" class="btn btn-secondary" type="button">Main Menu</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Mobile / Touch Racing Controls -->
   <div id="touchControls" class="touch-controls hidden" aria-label="Touch Racing Controls">
     <div class="touch-group touch-left">
