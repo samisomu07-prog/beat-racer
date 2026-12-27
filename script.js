@@ -418,11 +418,12 @@ function update(dt) {
 
     // Level 2+ strict energy resource management
     const useResource = gameState.level >= 2;
+    const drainScale = envSwitch.active ? 0.5 : 1.0;
     const accel = 420;
     if (keys.up && (!useResource || resource.energy > 1)) {
       playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + accel * dt);
       if (useResource) {
-        resource.energy = Math.max(0, resource.energy - 14 * dt);
+        resource.energy = Math.max(0, resource.energy - 14 * drainScale * dt);
       }
     } else if (keys.down) {
       playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - accel * dt);
@@ -433,7 +434,7 @@ function update(dt) {
 
     if (useResource) {
       if (keys.drift && Math.abs((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) > 0 && resource.energy > 1) {
-        resource.energy = Math.max(0, resource.energy - 18 * dt);
+        resource.energy = Math.max(0, resource.energy - 18 * drainScale * dt);
       } else if (!keys.up) {
         // Gentle passive recharge when not boosting/drifting
         resource.energy = Math.min(resource.maxEnergy, resource.energy + 5.5 * dt);
@@ -594,9 +595,11 @@ function update(dt) {
           if (ob.type === "boost") {
             ob.hit = true;
             playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 110);
-            rhythm.score += 100;
+            resource.energy = Math.min(resource.maxEnergy, resource.energy + 20);
+            resource.depleted = false;
+            rhythm.score += 100 * (envSwitch.active ? 2 : 1);
             rhythm.perfFlash = 1;
-            rhythm.feedbackText = "BOOST PAD! +100";
+            rhythm.feedbackText = "BOOST PAD! +ENERGY";
             rhythm.feedbackColor = "#00ffaa";
             rhythm.feedbackTimer = 0.65;
           } else if (ob.type === "switch") {
@@ -606,6 +609,8 @@ function update(dt) {
             envSwitch.active = true;
             envSwitch.timer = onBeat ? 9 : 6;
             envSwitch.pulse = 1;
+            resource.energy = Math.min(resource.maxEnergy, resource.energy + 30);
+            resource.depleted = false;
             const pts = onBeat ? 200 : 100;
             rhythm.score += pts;
             playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 70);
@@ -1444,18 +1449,26 @@ function drawObstacles(bounds) {
 }
 
 function drawLevel1Guide() {
-  if (gameState.mode !== "playing" || gameState.level !== 1) return;
+  if (gameState.mode !== "playing") return;
 
   const prog = gameState.distance / TRACK_CONFIG.raceDistance;
   let tip = "";
-  if (prog < 0.09) {
-    tip = "STAGE 1  •  WATCH THE BEAT BAR AT THE BOTTOM";
-  } else if (prog < 0.19) {
-    tip = "TIP: PRESS ▲ / W ON THE BEAT TO BOOST SPEED";
-  } else if (prog < 0.27) {
-    tip = "TIP: HOLD SPACE + ◀ / ▶ TO DRIFT ON BEAT";
+  if (gameState.level === 1) {
+    if (prog < 0.09) {
+      tip = "STAGE 1  •  WATCH THE BEAT BAR AT THE BOTTOM";
+    } else if (prog < 0.19) {
+      tip = "TIP: PRESS ▲ / W ON THE BEAT TO BOOST SPEED";
+    } else if (prog < 0.27) {
+      tip = "TIP: HOLD SPACE + ◀ / ▶ TO DRIFT ON BEAT";
+    } else {
+      tip = "CHALLENGE: DODGE BARRIERS & KEEP YOUR COMBO";
+    }
+  } else if (gameState.level === 2 && prog < 0.42) {
+    tip = "LEVEL 2  •  HIT SWITCHES & MANAGE ENERGY (132 BPM)";
+  } else if (gameState.level === 3 && prog < 0.74) {
+    tip = "LEVEL 3  •  FINAL SPRINT OVERDRIVE (144 BPM)";
   } else {
-    tip = "CHALLENGE: DODGE BARRIERS & KEEP YOUR COMBO";
+    return;
   }
 
   ctx.save();
