@@ -1,7 +1,44 @@
 # Beat Racer (G0362)
 
 A rhythm-based 2D arcade racing game built with HTML5 Canvas, CSS3, vanilla JavaScript, and the Web Audio API.
+🎯 About the Game
 
+BEAT RACER (G0362) is a 2D rhythm-based racing game where players must synchronize their acceleration and drifting with the beat. The game focuses on timing, precision, and quick decision-making.
+
+🏁 Game Objective
+
+Follow the rhythm, accelerate at the right moments, drift smoothly, overcome challenges, and complete both levels while achieving a high score.
+
+🎮 Levels
+
+- Level 1 – Beginner Stage: Learn the basic acceleration and drifting mechanics through a guided racing experience.
+- Level 2 – Advanced Stage: Face additional environmental challenges, switches, and limited resources.
+
+🛠️ Technologies Used
+
+- HTML5
+- CSS3
+- JavaScript
+- HTML5 Canvas
+
+
+🚀 Future Improvements
+
+- More challenging racing levels.
+- Improved visual and sound effects.
+- Additional cars and environments.
+- Enhanced gameplay experience.
+
+👩‍💻 Author
+
+Developed as a 2D game development project.
+
+🌐 Live Demo
+
+"Play BEAT RACER" (https://samisomu07-prog.github.io/beat-racer/)
+
+
+BEAT RACER – Feel the Beat. Master the Race! 🏎️
 ## Features
 - **Main Menu & HUD:** Neon arcade UI with live Score, Multiplier, Best Score (`localStorage`), Timer, Speedometer (`KM/H`), Energy Bar (Level 2+), Beat Indicator, Combo Counter, Drift Counter, and Level progression.
 - **Rhythm System:** Beat-synced synthwave kick & bassline (`120 BPM` → `132 BPM` → `144 BPM`). Timing acceleration, steering, and drifting to the beat earns bonus points, combo multipliers (`1x`–`4x`), and speed boosts.
