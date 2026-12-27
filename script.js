@@ -29,6 +29,16 @@ const lvl1Drifts = document.getElementById("lvl1Drifts");
 const lvl1UnlockStatus = document.getElementById("lvl1UnlockStatus");
 const continueLvl2Btn = document.getElementById("continueLvl2Btn");
 const lvl1MenuBtn = document.getElementById("lvl1MenuBtn");
+const pauseModal = document.getElementById("pauseModal");
+const resumeBtn = document.getElementById("resumeBtn");
+const pauseRestartBtn = document.getElementById("pauseRestartBtn");
+const pauseMenuBtn = document.getElementById("pauseMenuBtn");
+const gameOverModal = document.getElementById("gameOverModal");
+const goScore = document.getElementById("goScore");
+const goLevel = document.getElementById("goLevel");
+const goMaxCombo = document.getElementById("goMaxCombo");
+const goRestartBtn = document.getElementById("goRestartBtn");
+const goMenuBtn = document.getElementById("goMenuBtn");
 
 const TRACK_CONFIG = {
   lanes: 3,
@@ -193,7 +203,30 @@ function showMenu() {
   instructionsModal.classList.add("hidden");
   finishModal.classList.add("hidden");
   level1Modal.classList.add("hidden");
+  pauseModal.classList.add("hidden");
+  gameOverModal.classList.add("hidden");
   touchControls.classList.add("hidden");
+}
+
+function togglePause() {
+  if (gameState.mode === "playing") {
+    gameState.mode = "paused";
+    pauseModal.classList.remove("hidden");
+    touchControls.classList.add("hidden");
+  } else if (gameState.mode === "paused") {
+    gameState.mode = "playing";
+    pauseModal.classList.add("hidden");
+    touchControls.classList.remove("hidden");
+  }
+}
+
+function triggerGameOver() {
+  gameState.mode = "gameover";
+  goScore.textContent = String(rhythm.score);
+  goLevel.textContent = String(gameState.level);
+  goMaxCombo.textContent = `${rhythm.maxCombo}x`;
+  touchControls.classList.add("hidden");
+  gameOverModal.classList.remove("hidden");
 }
 
 function showLevel1Victory() {
@@ -299,6 +332,8 @@ function startGame() {
   instructionsModal.classList.add("hidden");
   finishModal.classList.add("hidden");
   level1Modal.classList.add("hidden");
+  pauseModal.classList.add("hidden");
+  gameOverModal.classList.add("hidden");
   touchControls.classList.remove("hidden");
 }
 
@@ -457,6 +492,9 @@ function toggleSound() {
 }
 
 function update(dt) {
+  if (gameState.mode === "paused" || gameState.mode === "gameover" || gameState.mode === "level1_complete" || gameState.mode === "finished") {
+    return;
+  }
   gameState.time += dt;
   const bounds = getTrackBounds();
 
@@ -1436,6 +1474,9 @@ function applyCollisionPenalty(speedLoss, label, invulnSec, shakePx) {
   collisionState.shakeTimer = 0.25;
   collisionState.shakeIntensity = shakePx;
   collisionState.hits += 1;
+  if (collisionState.hits >= 5) {
+    triggerGameOver();
+  }
 }
 
 function drawObstacles(bounds) {
@@ -1613,6 +1654,11 @@ playAgainBtn.addEventListener("click", startGame);
 finishMenuBtn.addEventListener("click", showMenu);
 continueLvl2Btn.addEventListener("click", continueToLevel2);
 lvl1MenuBtn.addEventListener("click", showMenu);
+resumeBtn.addEventListener("click", togglePause);
+pauseRestartBtn.addEventListener("click", startGame);
+pauseMenuBtn.addEventListener("click", showMenu);
+goRestartBtn.addEventListener("click", startGame);
+goMenuBtn.addEventListener("click", showMenu);
 instructionsBtn.addEventListener("click", openInstructions);
 closeInstructionsBtn.addEventListener("click", closeInstructions);
 soundBtn.addEventListener("click", toggleSound);
@@ -1621,9 +1667,12 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (!instructionsModal.classList.contains("hidden")) {
       closeInstructions();
-    } else if (gameState.mode === "playing") {
-      showMenu();
+    } else if (gameState.mode === "playing" || gameState.mode === "paused") {
+      togglePause();
     }
+  }
+  if ((e.key === "p" || e.key === "P") && (gameState.mode === "playing" || gameState.mode === "paused")) {
+    togglePause();
   }
   if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
     if (!keys.left) triggerBeatAction();
