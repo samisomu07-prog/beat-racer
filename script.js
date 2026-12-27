@@ -23,6 +23,12 @@ const statDrifts = document.getElementById("statDrifts");
 const statHits = document.getElementById("statHits");
 const playAgainBtn = document.getElementById("playAgainBtn");
 const finishMenuBtn = document.getElementById("finishMenuBtn");
+const level1Modal = document.getElementById("level1Modal");
+const lvl1Score = document.getElementById("lvl1Score");
+const lvl1Drifts = document.getElementById("lvl1Drifts");
+const lvl1UnlockStatus = document.getElementById("lvl1UnlockStatus");
+const continueLvl2Btn = document.getElementById("continueLvl2Btn");
+const lvl1MenuBtn = document.getElementById("lvl1MenuBtn");
 
 const TRACK_CONFIG = {
   lanes: 3,
@@ -107,6 +113,8 @@ const gameState = {
   distance: 0,
   elapsedTime: 0,
   level: 1,
+  level1Cleared: false,
+  level2Unlocked: localStorage.getItem("beatRacerLevel2Unlocked") === "true",
   time: 0,
   stars: [],
   scenery: [],
@@ -172,7 +180,38 @@ function showMenu() {
   mainMenu.classList.remove("hidden");
   instructionsModal.classList.add("hidden");
   finishModal.classList.add("hidden");
+  level1Modal.classList.add("hidden");
   touchControls.classList.add("hidden");
+}
+
+function showLevel1Victory() {
+  gameState.mode = "level1_complete";
+  gameState.level1Cleared = true;
+  const scoreOk = rhythm.score >= 300;
+  const driftOk = driftState.successfulDrifts >= 1;
+  const passed = scoreOk && driftOk;
+
+  if (passed) {
+    gameState.level2Unlocked = true;
+    try {
+      localStorage.setItem("beatRacerLevel2Unlocked", "true");
+    } catch (_) {}
+  }
+
+  lvl1Score.textContent = `${rhythm.score} / 300 ${scoreOk ? "✓" : "✗"}`;
+  lvl1Drifts.textContent = `${driftState.successfulDrifts} / 1 ${driftOk ? "✓" : "✗"}`;
+  lvl1UnlockStatus.textContent = passed ? "LEVEL 2 UNLOCKED!" : "TRY AGAIN FOR OBJECTIVES";
+  continueLvl2Btn.textContent = passed ? "Start Level 2" : "Continue Anyway";
+
+  touchControls.classList.add("hidden");
+  level1Modal.classList.remove("hidden");
+}
+
+function continueToLevel2() {
+  gameState.mode = "playing";
+  gameState.level = 2;
+  level1Modal.classList.add("hidden");
+  touchControls.classList.remove("hidden");
 }
 
 function finishRace() {
@@ -197,6 +236,7 @@ function startGame() {
   gameState.distance = 0;
   gameState.elapsedTime = 0;
   gameState.level = 1;
+  gameState.level1Cleared = false;
   gameState.scrollY = 0;
   playerCar.offsetX = 0;
   playerCar.vx = 0;
@@ -239,6 +279,7 @@ function startGame() {
   mainMenu.classList.add("hidden");
   instructionsModal.classList.add("hidden");
   finishModal.classList.add("hidden");
+  level1Modal.classList.add("hidden");
   touchControls.classList.remove("hidden");
 }
 
@@ -534,6 +575,10 @@ function update(dt) {
     gameState.elapsedTime += dt;
     gameState.distance = Math.min(TRACK_CONFIG.raceDistance, gameState.distance + speed * dt);
     const prog = gameState.distance / TRACK_CONFIG.raceDistance;
+    if (!gameState.level1Cleared && prog >= 0.34) {
+      showLevel1Victory();
+      return;
+    }
     gameState.level = prog < 0.34 ? 1 : prog < 0.67 ? 2 : 3;
     if (gameState.distance >= TRACK_CONFIG.raceDistance) {
       finishRace();
@@ -1291,6 +1336,8 @@ function loop(now) {
 startBtn.addEventListener("click", startGame);
 playAgainBtn.addEventListener("click", startGame);
 finishMenuBtn.addEventListener("click", showMenu);
+continueLvl2Btn.addEventListener("click", continueToLevel2);
+lvl1MenuBtn.addEventListener("click", showMenu);
 instructionsBtn.addEventListener("click", openInstructions);
 closeInstructionsBtn.addEventListener("click", closeInstructions);
 soundBtn.addEventListener("click", toggleSound);
