@@ -10,11 +10,76 @@ const soundBtn = document.getElementById("soundBtn");
 const soundIcon = document.getElementById("soundIcon");
 const soundLabel = document.getElementById("soundLabel");
 
+const TRACK_CONFIG = {
+  lanes: 3,
+  maxRoadWidth: 520,
+  minRoadWidth: 300,
+  roadWidthRatio: 0.46,
+  curbWidth: 18,
+  raceDistance: 12000, // logical distance to finish line
+  baseSpeed: 420,      // px/sec when playing
+  menuSpeed: 180,      // gentle cruise speed on menu
+};
+
 const gameState = {
   mode: "menu", // "menu" | "playing"
   soundEnabled: true,
-  gridOffset: 0,
+  scrollY: 0,
+  distance: 0,
+  time: 0,
+  stars: [],
+  scenery: [],
+  speedLines: [],
 };
+
+function initAtmosphere() {
+  gameState.stars = [];
+  for (let i = 0; i < 60; i++) {
+    gameState.stars.push({
+      x: Math.random(),
+      y: Math.random(),
+      size: Math.random() * 1.8 + 0.6,
+      alpha: Math.random() * 0.6 + 0.25,
+      twinkle: Math.random() * Math.PI * 2,
+    });
+  }
+
+  gameState.scenery = [];
+  const types = ["tree", "lamp", "pylon", "building"];
+  for (let i = 0; i < 28; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    gameState.scenery.push({
+      side,
+      offset: 44 + Math.random() * 160,
+      y: Math.random() * 1400,
+      type: types[i % types.length],
+      scale: 0.8 + Math.random() * 0.55,
+      hue: Math.random() > 0.5 ? "#00f0ff" : "#ff2a85",
+    });
+  }
+
+  gameState.speedLines = [];
+  for (let i = 0; i < 22; i++) {
+    gameState.speedLines.push({
+      x: Math.random(),
+      y: Math.random() * 1200,
+      len: 40 + Math.random() * 90,
+      alpha: 0.08 + Math.random() * 0.18,
+    });
+  }
+}
+
+function getTrackBounds() {
+  const w = canvas.width;
+  const roadWidth = Math.max(
+    TRACK_CONFIG.minRoadWidth,
+    Math.min(TRACK_CONFIG.maxRoadWidth, w * TRACK_CONFIG.roadWidthRatio)
+  );
+  const left = (w - roadWidth) / 2;
+  const right = left + roadWidth;
+  const laneWidth = roadWidth / TRACK_CONFIG.lanes;
+  return { left, right, roadWidth, laneWidth };
+}
 
 function resizeCanvas() {
   canvas.width = window.innerWidth;
@@ -29,6 +94,8 @@ function showMenu() {
 
 function startGame() {
   gameState.mode = "playing";
+  gameState.distance = 0;
+  gameState.scrollY = 0;
   mainMenu.classList.add("hidden");
   instructionsModal.classList.add("hidden");
 }
@@ -49,71 +116,352 @@ function toggleSound() {
   soundLabel.textContent = gameState.soundEnabled ? "Sound: ON" : "Sound: OFF";
 }
 
-function drawBackground() {
+function update(dt) {
+  gameState.time += dt;
+  const speed = gameState.mode === "playing" ? TRACK_CONFIG.baseSpeed : TRACK_CONFIG.menuSpeed;
+
+  gameState.scrollY += speed * dt;
+  if (gameState.mode === "playing") {
+    gameState.distance = Math.min(TRACK_CONFIG.raceDistance, gameState.distance + speed * dt);
+  }
+
+  const wrapH = canvas.height + 260;
+  for (const item of gameState.scenery) {
+    item.y += speed * dt * (item.type === "building" ? 0.65 : 1.0);
+    if (item.y > wrapH) {
+      item.y -= wrapH + 100;
+      item.offset = 44 + Math.random() * 160;
+    }
+  }
+
+  for (const line of gameState.speedLines) {
+    line.y += speed * dt * 1.6;
+    if (line.y > canvas.height + 120) {
+      line.y = -line.len - Math.random() * 100;
+      line.x = Math.random();
+    }
+  }
+}
+
+function drawOffRoadBackground(bounds) {
   const w = canvas.width;
   const h = canvas.height;
-  const horizonY = h * 0.42;
 
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
-  skyGrad.addColorStop(0, "#070914");
-  skyGrad.addColorStop(1, "#1e1040");
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, w, horizonY);
+  // Deep night racing terrain gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, w, 0);
+  bgGrad.addColorStop(0, "#090d1f");
+  bgGrad.addColorStop(0.3, "#101633");
+  bgGrad.addColorStop(0.5, "#151a38");
+  bgGrad.addColorStop(0.7, "#101633");
+  bgGrad.addColorStop(1, "#090d1f");
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
 
-  const groundGrad = ctx.createLinearGradient(0, horizonY, 0, h);
-  groundGrad.addColorStop(0, "#120c2b");
-  groundGrad.addColorStop(1, "#070914");
-  ctx.fillStyle = groundGrad;
-  ctx.fillRect(0, horizonY, w, h - horizonY);
+  // Subtle scrolling turf / grid stripes outside the track
+  const stripeH = 64;
+  const offset = gameState.scrollY % (stripeH * 2);
+  ctx.fillStyle = "rgba(0, 240, 255, 0.025)";
+  for (let y = offset - stripeH * 2; y < h; y += stripeH * 2) {
+    ctx.fillRect(0, y, bounds.left, stripeH);
+    ctx.fillRect(bounds.right, y, w - bounds.right, stripeH);
+  }
 
-  // Subtle horizon glow
+  // Ambient stars / distant lights
+  for (const star of gameState.stars) {
+    const sx = star.x * w;
+    if (sx > bounds.left - 24 && sx < bounds.right + 24) continue;
+    const pulse = 0.7 + 0.3 * Math.sin(gameState.time * 2.5 + star.twinkle);
+    ctx.fillStyle = `rgba(210, 235, 255, ${star.alpha * pulse})`;
+    ctx.beginPath();
+    ctx.arc(sx, star.y * h, star.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawSceneryItem(item, bounds) {
+  const x = item.side < 0 ? bounds.left - item.offset : bounds.right + item.offset;
+  const y = item.y - 100;
+  const s = item.scale;
+
   ctx.save();
-  ctx.strokeStyle = "rgba(255, 42, 133, 0.7)";
+  ctx.translate(x, y);
+
+  if (item.type === "tree") {
+    // Stylized top-down neon pine/palm bush
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.arc(6, 6, 20 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#10324a";
+    ctx.beginPath();
+    ctx.arc(0, 0, 19 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#184f6e";
+    ctx.beginPath();
+    ctx.arc(-2, -2, 12 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(0, 240, 255, 0.25)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 19 * s, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (item.type === "lamp") {
+    // Trackside light pole with warm/neon halo
+    const poleX = item.side < 0 ? bounds.left - 34 : bounds.right + 34;
+    ctx.restore();
+    ctx.save();
+    ctx.translate(poleX, y);
+
+    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 48);
+    glow.addColorStop(0, "rgba(0, 240, 255, 0.32)");
+    glow.addColorStop(1, "rgba(0, 240, 255, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#2b3248";
+    ctx.fillRect(-3, -3, 6, 6);
+    ctx.fillStyle = "#e8fdff";
+    ctx.beginPath();
+    ctx.arc(item.side < 0 ? 10 : -10, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (item.type === "pylon") {
+    // Glowing beat pylon
+    const pulse = 0.6 + 0.4 * Math.sin(gameState.time * 6 + item.y * 0.02);
+    ctx.fillStyle = "#1a1f36";
+    ctx.fillRect(-8 * s, -8 * s, 16 * s, 16 * s);
+    ctx.strokeStyle = item.hue;
+    ctx.globalAlpha = pulse;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-8 * s, -8 * s, 16 * s, 16 * s);
+  } else if (item.type === "building") {
+    // Top-down rooftop block for night-city depth
+    const bw = 54 * s;
+    const bh = 86 * s;
+    ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+    ctx.fillRect(-bw / 2 + 8, -bh / 2 + 8, bw, bh);
+
+    ctx.fillStyle = "#14182e";
+    ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
+    ctx.strokeStyle = "rgba(255, 42, 133, 0.28)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-bw / 2, -bh / 2, bw, bh);
+
+    ctx.fillStyle = "rgba(0, 240, 255, 0.14)";
+    ctx.fillRect(-bw / 2 + 8, -bh / 2 + 10, bw - 16, 10);
+  }
+
+  ctx.restore();
+}
+
+function drawTrack(bounds) {
+  const h = canvas.height;
+  const { left, right, roadWidth, laneWidth } = bounds;
+  const curb = TRACK_CONFIG.curbWidth;
+
+  // Guardrail outer shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+  ctx.fillRect(left - curb - 14, 0, roadWidth + (curb + 14) * 2, h);
+
+  // Asphalt surface
+  const roadGrad = ctx.createLinearGradient(left, 0, right, 0);
+  roadGrad.addColorStop(0, "#1c2030");
+  roadGrad.addColorStop(0.5, "#23283b");
+  roadGrad.addColorStop(1, "#1c2030");
+  ctx.fillStyle = roadGrad;
+  ctx.fillRect(left, 0, roadWidth, h);
+
+  // Subtle asphalt edge wear
+  ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
+  ctx.fillRect(left, 0, 14, h);
+  ctx.fillRect(right - 14, 0, 14, h);
+
+  // Shoulder white lines
+  ctx.fillStyle = "rgba(245, 248, 255, 0.85)";
+  ctx.fillRect(left + 6, 0, 4, h);
+  ctx.fillRect(right - 10, 0, 4, h);
+
+  // Dashed lane dividers
+  const dashLen = 48;
+  const gapLen = 48;
+  const cycle = dashLen + gapLen;
+  const dashOffset = gameState.scrollY % cycle;
+
+  ctx.fillStyle = "rgba(0, 240, 255, 0.6)";
+  for (let lane = 1; lane < TRACK_CONFIG.lanes; lane++) {
+    const lx = left + lane * laneWidth;
+    for (let y = dashOffset - cycle; y < h; y += cycle) {
+      ctx.fillRect(lx - 2.5, y, 5, dashLen);
+    }
+  }
+
+  // Rumble strip curbs (alternating neon pink & white)
+  const segH = 38;
+  const curbOffset = gameState.scrollY % (segH * 2);
+  for (let y = curbOffset - segH * 2; y < h; y += segH) {
+    const idx = Math.floor((y - curbOffset) / segH);
+    ctx.fillStyle = idx % 2 === 0 ? "#ff2a85" : "#eef4ff";
+    ctx.fillRect(left - curb, y, curb, segH);
+    ctx.fillRect(right, y, curb, segH);
+  }
+
+  // Metallic guardrails
+  ctx.fillStyle = "#48526e";
+  ctx.fillRect(left - curb - 6, 0, 6, h);
+  ctx.fillRect(right + curb, 0, 6, h);
+
+  // Glowing neon rail trim
+  const pulse = 0.55 + 0.35 * Math.sin(gameState.time * 5);
+  ctx.fillStyle = `rgba(0, 240, 255, ${pulse})`;
+  ctx.fillRect(left - curb - 2, 0, 2, h);
+  ctx.fillRect(right + curb, 0, 2, h);
+}
+
+function drawCheckeredBanner(bounds, y, label, accentColor) {
+  if (y < -120 || y > canvas.height + 120) return;
+
+  const { left, right, roadWidth } = bounds;
+  const rows = 2;
+  const cols = 16;
+  const cellW = roadWidth / cols;
+  const cellH = 14;
+
+  // Checkered strip
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      ctx.fillStyle = (r + c) % 2 === 0 ? "#ffffff" : "#111320";
+      ctx.fillRect(left + c * cellW, y + r * cellH, cellW, cellH);
+    }
+  }
+
+  // Overhead gantry shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+  ctx.fillRect(left - 18, y + rows * cellH, roadWidth + 36, 10);
+
+  // Gantry arch pillars & label
+  ctx.fillStyle = "#181d33";
+  ctx.fillRect(left - 24, y - 6, 20, rows * cellH + 12);
+  ctx.fillRect(right + 4, y - 6, 20, rows * cellH + 12);
+
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 12, 24, 0.9)";
+  ctx.strokeStyle = accentColor;
   ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, horizonY);
-  ctx.lineTo(w, horizonY);
-  ctx.stroke();
+  const signW = 160;
+  const signH = 26;
+  const signX = left + (roadWidth - signW) / 2;
+  const signY = y + (rows * cellH - signH) / 2;
+  ctx.fillRect(signX, signY, signW, signH);
+  ctx.strokeRect(signX, signY, signW, signH);
 
-  // Animated perspective grid
-  ctx.strokeStyle = "rgba(0, 240, 255, 0.22)";
-  ctx.lineWidth = 1;
+  ctx.fillStyle = accentColor;
+  ctx.font = "bold 14px 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, signX + signW / 2, signY + signH / 2 + 1);
+  ctx.restore();
+}
 
-  const centerX = w / 2;
-  for (let i = -8; i <= 8; i++) {
-    ctx.beginPath();
-    ctx.moveTo(centerX + i * 24, horizonY);
-    ctx.lineTo(centerX + i * 160, h);
-    ctx.stroke();
+function drawStartAndFinishLines(bounds) {
+  if (gameState.mode !== "playing") return;
+
+  const baseAnchorY = canvas.height * 0.72;
+  // Start line scrolls down and off-screen as distance increases
+  const startLineY = baseAnchorY + gameState.distance;
+  drawCheckeredBanner(bounds, startLineY, "START LINE", "#00f0ff");
+
+  // Finish line approaches from the top as distance nears raceDistance
+  const finishLineY = baseAnchorY - (TRACK_CONFIG.raceDistance - gameState.distance);
+  drawCheckeredBanner(bounds, finishLineY, "FINISH LINE", "#ff2a85");
+}
+
+function drawAtmosphere(bounds) {
+  const w = canvas.width;
+  const h = canvas.height;
+
+  // Subtle edge speed lines during gameplay
+  if (gameState.mode === "playing") {
+    ctx.strokeStyle = "rgba(0, 240, 255, 0.3)";
+    ctx.lineWidth = 1.5;
+    for (const line of gameState.speedLines) {
+      const lx = line.x * w;
+      if (lx > bounds.left - 40 && lx < bounds.right + 40) continue;
+      ctx.globalAlpha = line.alpha;
+      ctx.beginPath();
+      ctx.moveTo(lx, line.y);
+      ctx.lineTo(lx, line.y + line.len);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
-  gameState.gridOffset = (gameState.gridOffset + 0.015) % 1;
-  const lines = 12;
-  for (let i = 0; i < lines; i++) {
-    const t = ((i + gameState.gridOffset) / lines);
-    const y = horizonY + Math.pow(t, 2.2) * (h - horizonY);
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
-  }
+  // Soft vignette for racing atmosphere
+  const vig = ctx.createRadialGradient(w / 2, h / 2, h * 0.32, w / 2, h / 2, Math.max(w, h) * 0.72);
+  vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vig.addColorStop(1, "rgba(4, 5, 12, 0.58)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+}
+
+function drawPlayingHUD() {
+  if (gameState.mode !== "playing") return;
+
+  const progress = Math.min(1, gameState.distance / TRACK_CONFIG.raceDistance);
+  const barW = 220;
+  const barH = 10;
+  const x = (canvas.width - barW) / 2;
+  const y = 24;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 12, 24, 0.78)";
+  ctx.strokeStyle = "rgba(0, 240, 255, 0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(x - 16, y - 14, barW + 32, 54);
+  ctx.strokeRect(x - 16, y - 14, barW + 32, 54);
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.fillRect(x, y, barW, barH);
+
+  const fillGrad = ctx.createLinearGradient(x, 0, x + barW, 0);
+  fillGrad.addColorStop(0, "#00f0ff");
+  fillGrad.addColorStop(1, "#ff2a85");
+  ctx.fillStyle = fillGrad;
+  ctx.fillRect(x, y, barW * progress, barH);
+
+  ctx.fillStyle = "#eaf6ff";
+  ctx.font = "bold 12px 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(
+    `TRACK ${Math.round(progress * 100)}%   •   ESC: MENU`,
+    canvas.width / 2,
+    y + 26
+  );
   ctx.restore();
 }
 
 function draw() {
+  const bounds = getTrackBounds();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  drawBackground();
 
-  if (gameState.mode === "playing") {
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 24px 'Segoe UI', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("Game Started — Press Esc for Menu", canvas.width / 2, canvas.height * 0.28);
+  drawOffRoadBackground(bounds);
+  for (const item of gameState.scenery) {
+    drawSceneryItem(item, bounds);
   }
+  drawTrack(bounds);
+  drawStartAndFinishLines(bounds);
+  drawAtmosphere(bounds);
+  drawPlayingHUD();
 }
 
-function loop() {
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  update(dt);
   draw();
   requestAnimationFrame(loop);
 }
@@ -134,5 +482,6 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("resize", resizeCanvas);
+initAtmosphere();
 resizeCanvas();
-loop();
+requestAnimationFrame(loop);
