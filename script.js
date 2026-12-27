@@ -305,17 +305,91 @@ function startGame() {
 function playBeatKick() {
   if (!gameState.soundEnabled || !rhythm.audioCtx) return;
   const now = rhythm.audioCtx.currentTime;
+
+  // Kick drum
   const osc = rhythm.audioCtx.createOscillator();
   const gain = rhythm.audioCtx.createGain();
   osc.type = "sine";
-  osc.frequency.setValueAtTime(135, now);
+  osc.frequency.setValueAtTime(140, now);
   osc.frequency.exponentialRampToValueAtTime(42, now + 0.11);
-  gain.gain.setValueAtTime(0.18, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+  gain.gain.setValueAtTime(0.2, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
   osc.connect(gain);
   gain.connect(rhythm.audioCtx.destination);
   osc.start(now);
-  osc.stop(now + 0.12);
+  osc.stop(now + 0.13);
+
+  // Synthwave bass note synced to beat (shifts key per level)
+  const bassNotesLvl1 = [55, 55, 65.41, 73.42]; // A1, A1, C2, D2
+  const bassNotesLvl2 = [65.41, 65.41, 73.42, 82.41]; // C2, C2, D2, E2
+  const bassNotesLvl3 = [73.42, 87.31, 82.41, 98.0]; // D2, F2, E2, G2
+  const notes = gameState.level === 1 ? bassNotesLvl1 : gameState.level === 2 ? bassNotesLvl2 : bassNotesLvl3;
+  const freq = notes[rhythm.beatIndex % notes.length];
+
+  const bass = rhythm.audioCtx.createOscillator();
+  const bassGain = rhythm.audioCtx.createGain();
+  bass.type = "sawtooth";
+  bass.frequency.setValueAtTime(freq, now);
+  const filter = rhythm.audioCtx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(envSwitch.active ? 520 : 280, now);
+  bassGain.gain.setValueAtTime(0.075, now);
+  bassGain.gain.exponentialRampToValueAtTime(0.001, now + rhythm.beatInterval * 0.85);
+  bass.connect(filter);
+  filter.connect(bassGain);
+  bassGain.connect(rhythm.audioCtx.destination);
+  bass.start(now);
+  bass.stop(now + rhythm.beatInterval * 0.9);
+}
+
+function playSfx(type) {
+  if (!gameState.soundEnabled || !rhythm.audioCtx) return;
+  const now = rhythm.audioCtx.currentTime;
+  const osc = rhythm.audioCtx.createOscillator();
+  const gain = rhythm.audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(rhythm.audioCtx.destination);
+
+  if (type === "perfect") {
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(523.25, now);
+    osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.12);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  } else if (type === "good") {
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(440, now);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  } else if (type === "miss") {
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(85, now + 0.14);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  } else if (type === "collision") {
+    osc.type = "square";
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.2);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  } else if (type === "drift") {
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(300, now);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.1);
+    gain.gain.setValueAtTime(0.07, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
 }
 
 function triggerBeatAction() {
@@ -340,6 +414,7 @@ function triggerBeatAction() {
     playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 90);
     resource.energy = Math.min(resource.maxEnergy, resource.energy + 12);
     rhythm.perfFlash = 1;
+    playSfx("perfect");
     rhythm.feedbackText = `PERFECT BOOST! +${pts}`;
     rhythm.feedbackColor = "#00f0ff";
   } else if (error <= RHYTHM_CONFIG.goodWindow) {
@@ -350,6 +425,7 @@ function triggerBeatAction() {
     rhythm.score += pts;
     playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 45);
     rhythm.perfFlash = 0.65;
+    playSfx("good");
     rhythm.feedbackText = `GOOD +${pts}`;
     rhythm.feedbackColor = "#9effdd";
   } else {
@@ -357,6 +433,7 @@ function triggerBeatAction() {
     rhythm.multiplier = 1;
     playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - 75);
     rhythm.perfFlash = -1;
+    playSfx("miss");
     rhythm.feedbackText = "MISS -SPEED";
     rhythm.feedbackColor = "#ff4d7d";
   }
@@ -1351,6 +1428,7 @@ function applyCollisionPenalty(speedLoss, label, invulnSec, shakePx) {
   playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - speedLoss);
   rhythm.combo = 0;
   rhythm.perfFlash = -1;
+  playSfx("collision");
   rhythm.feedbackText = label;
   rhythm.feedbackColor = "#ff4d7d";
   rhythm.feedbackTimer = 0.75;
