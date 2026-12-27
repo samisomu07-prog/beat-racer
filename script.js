@@ -70,6 +70,7 @@ const rhythm = {
   feedbackText: "",
   feedbackColor: "#00f0ff",
   feedbackTimer: 0,
+  perfFlash: 0,     // >0 cyan boost flash, <0 red slowdown flash
   audioCtx: null,
 };
 
@@ -213,20 +214,24 @@ function triggerBeatAction() {
     rhythm.maxCombo = Math.max(rhythm.maxCombo, rhythm.combo);
     const pts = 100 * Math.min(4, 1 + Math.floor(rhythm.combo / 5));
     rhythm.score += pts;
-    playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 55);
-    rhythm.feedbackText = `PERFECT! +${pts}`;
+    playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 90);
+    rhythm.perfFlash = 1;
+    rhythm.feedbackText = `PERFECT BOOST! +${pts}`;
     rhythm.feedbackColor = "#00f0ff";
   } else if (error <= RHYTHM_CONFIG.goodWindow) {
     rhythm.combo += 1;
     rhythm.maxCombo = Math.max(rhythm.maxCombo, rhythm.combo);
     const pts = 50;
     rhythm.score += pts;
-    playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 25);
-    rhythm.feedbackText = `GOOD +${pts}`;
+    playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 45);
+    rhythm.perfFlash = 0.65;
+    rhythm.feedbackText = `GOOD +SPEED`;
     rhythm.feedbackColor = "#9effdd";
   } else {
     rhythm.combo = 0;
-    rhythm.feedbackText = "MISS";
+    playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - 75);
+    rhythm.perfFlash = -1;
+    rhythm.feedbackText = "MISS -SPEED";
     rhythm.feedbackColor = "#ff4d7d";
   }
   rhythm.feedbackTimer = 0.65;
@@ -266,6 +271,9 @@ function update(dt) {
     rhythm.beatPulse = Math.max(0, rhythm.beatPulse - dt * 3.8);
     if (rhythm.feedbackTimer > 0) {
       rhythm.feedbackTimer = Math.max(0, rhythm.feedbackTimer - dt);
+    }
+    if (rhythm.perfFlash !== 0) {
+      rhythm.perfFlash = Math.sign(rhythm.perfFlash) * Math.max(0, Math.abs(rhythm.perfFlash) - dt * 2.6);
     }
 
     // Acceleration / braking
@@ -726,6 +734,52 @@ function drawPlayingHUD() {
     canvas.width / 2,
     y + 44
   );
+  ctx.restore();
+
+  // Live Speedometer panel (top-right)
+  const kmh = Math.round(playerCar.speed * 0.42);
+  const speedRatio = Math.max(
+    0,
+    Math.min(1, (playerCar.speed - TRACK_CONFIG.minSpeed) / (TRACK_CONFIG.maxSpeed - TRACK_CONFIG.minSpeed))
+  );
+  const spW = 148;
+  const spH = 68;
+  const spX = canvas.width - spW - 20;
+  const spY = 20;
+  const spBorder =
+    rhythm.perfFlash > 0
+      ? "rgba(0, 240, 255, 0.95)"
+      : rhythm.perfFlash < 0
+      ? "rgba(255, 77, 125, 0.95)"
+      : "rgba(0, 240, 255, 0.4)";
+
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 12, 24, 0.8)";
+  ctx.strokeStyle = spBorder;
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(spX, spY, spW, spH);
+  ctx.strokeRect(spX, spY, spW, spH);
+
+  ctx.fillStyle =
+    rhythm.perfFlash < 0 ? "#ff4d7d" : speedRatio > 0.72 ? "#00f0ff" : "#eaf6ff";
+  ctx.font = "900 24px 'Segoe UI', sans-serif";
+  ctx.textAlign = "right";
+  ctx.fillText(`${kmh}`, spX + spW - 52, spY + 32);
+
+  ctx.fillStyle = "rgba(234, 246, 255, 0.65)";
+  ctx.font = "bold 11px 'Segoe UI', sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("KM/H", spX + spW - 46, spY + 30);
+
+  // Speed bar
+  ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.fillRect(spX + 12, spY + 48, spW - 24, 8);
+  const spGrad = ctx.createLinearGradient(spX + 12, 0, spX + spW - 12, 0);
+  spGrad.addColorStop(0, "#ff4d7d");
+  spGrad.addColorStop(0.5, "#00ffaa");
+  spGrad.addColorStop(1, "#00f0ff");
+  ctx.fillStyle = spGrad;
+  ctx.fillRect(spX + 12, spY + 48, (spW - 24) * speedRatio, 8);
   ctx.restore();
 }
 
