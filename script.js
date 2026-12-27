@@ -18,7 +18,28 @@ const TRACK_CONFIG = {
   curbWidth: 18,
   raceDistance: 12000, // logical distance to finish line
   baseSpeed: 420,      // px/sec when playing
+  minSpeed: 220,
+  maxSpeed: 680,
   menuSpeed: 180,      // gentle cruise speed on menu
+};
+
+const playerCar = {
+  offsetX: 0,      // offset from track center (px)
+  yRatio: 0.74,    // vertical screen position ratio
+  vx: 0,           // lateral velocity
+  angle: 0,        // current tilt angle (rad)
+  targetAngle: 0,
+  speed: TRACK_CONFIG.baseSpeed,
+  steerInput: 0,   // -1, 0, 1 for visual wheel turn
+  width: 48,
+  height: 86,
+};
+
+const keys = {
+  left: false,
+  right: false,
+  up: false,
+  down: false,
 };
 
 const gameState = {
@@ -96,6 +117,10 @@ function startGame() {
   gameState.mode = "playing";
   gameState.distance = 0;
   gameState.scrollY = 0;
+  playerCar.offsetX = 0;
+  playerCar.vx = 0;
+  playerCar.angle = 0;
+  playerCar.speed = TRACK_CONFIG.baseSpeed;
   mainMenu.classList.add("hidden");
   instructionsModal.classList.add("hidden");
 }
@@ -118,7 +143,47 @@ function toggleSound() {
 
 function update(dt) {
   gameState.time += dt;
-  const speed = gameState.mode === "playing" ? TRACK_CONFIG.baseSpeed : TRACK_CONFIG.menuSpeed;
+  const bounds = getTrackBounds();
+
+  let speed = TRACK_CONFIG.menuSpeed;
+  if (gameState.mode === "playing") {
+    // Acceleration / braking
+    const accel = 420;
+    if (keys.up) {
+      playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + accel * dt);
+    } else if (keys.down) {
+      playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - accel * dt);
+    } else {
+      // Gently ease back toward base cruising speed
+      playerCar.speed += (TRACK_CONFIG.baseSpeed - playerCar.speed) * Math.min(1, dt * 2.5);
+    }
+    speed = playerCar.speed;
+
+    // Lateral steering with smooth acceleration & damping
+    const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    playerCar.steerInput = moveDir;
+    const maxLateralSpeed = 380;
+    const targetVx = moveDir * maxLateralSpeed;
+    playerCar.vx += (targetVx - playerCar.vx) * Math.min(1, dt * 11);
+    playerCar.offsetX += playerCar.vx * dt;
+
+    // Clamp car within road boundaries
+    const maxOffset = bounds.roadWidth / 2 - playerCar.width / 2 - 12;
+    if (playerCar.offsetX < -maxOffset) {
+      playerCar.offsetX = -maxOffset;
+      playerCar.vx = 0;
+    } else if (playerCar.offsetX > maxOffset) {
+      playerCar.offsetX = maxOffset;
+      playerCar.vx = 0;
+    }
+
+    // Smooth rotation based on lateral velocity
+    playerCar.targetAngle = (playerCar.vx / maxLateralSpeed) * 0.24;
+    playerCar.angle += (playerCar.targetAngle - playerCar.angle) * Math.min(1, dt * 12);
+  } else {
+    playerCar.vx = 0;
+    playerCar.angle *= 0.9;
+  }
 
   gameState.scrollY += speed * dt;
   if (gameState.mode === "playing") {
@@ -443,6 +508,131 @@ function drawPlayingHUD() {
   ctx.restore();
 }
 
+function drawPlayerCar(bounds) {
+  if (gameState.mode !== "playing") return;
+
+  const centerX = bounds.left + bounds.roadWidth / 2 + playerCar.offsetX;
+  const bob = Math.sin(gameState.time * 18) * 1.1;
+  const centerY = canvas.height * playerCar.yRatio + bob;
+  const w = playerCar.width;
+  const h = playerCar.height;
+
+  ctx.save();
+  ctx.translate(centerX, centerY);
+  ctx.rotate(playerCar.angle);
+
+  // Soft headlight beams
+  const beamGrad = ctx.createLinearGradient(0, -h / 2, 0, -h / 2 - 150);
+  beamGrad.addColorStop(0, "rgba(0, 240, 255, 0.28)");
+  beamGrad.addColorStop(1, "rgba(0, 240, 255, 0)");
+  ctx.fillStyle = beamGrad;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.36, -h / 2 + 4);
+  ctx.lineTo(-w * 0.95, -h / 2 - 150);
+  ctx.lineTo(w * 0.95, -h / 2 - 150);
+  ctx.lineTo(w * 0.36, -h / 2 + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Drop shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+  ctx.beginPath();
+  ctx.roundRect(-w / 2 + 4, -h / 2 + 6, w, h, 14);
+  ctx.fill();
+
+  // Exhaust flames (scaled with speed)
+  const boostFactor = (playerCar.speed - TRACK_CONFIG.minSpeed) / (TRACK_CONFIG.maxSpeed - TRACK_CONFIG.minSpeed);
+  const flameLen = 10 + boostFactor * 22 + Math.random() * 7;
+  const flameGrad = ctx.createLinearGradient(0, h / 2, 0, h / 2 + flameLen);
+  flameGrad.addColorStop(0, "#ffffff");
+  flameGrad.addColorStop(0.35, "#00f0ff");
+  flameGrad.addColorStop(1, "rgba(255, 42, 133, 0)");
+  ctx.fillStyle = flameGrad;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.28, h / 2 - 2);
+  ctx.lineTo(-w * 0.2, h / 2 + flameLen);
+  ctx.lineTo(-w * 0.12, h / 2 - 2);
+  ctx.moveTo(w * 0.12, h / 2 - 2);
+  ctx.lineTo(w * 0.2, h / 2 + flameLen);
+  ctx.lineTo(w * 0.28, h / 2 - 2);
+  ctx.fill();
+
+  // Wheels (front wheels subtly turn with steering)
+  ctx.fillStyle = "#0e111a";
+  const wheelW = 8;
+  const wheelH = 18;
+  // Rear wheels
+  ctx.fillRect(-w / 2 - 3, h * 0.14, wheelW, wheelH);
+  ctx.fillRect(w / 2 - 5, h * 0.14, wheelW, wheelH);
+  // Front wheels
+  const wheelTurn = playerCar.steerInput * 0.22;
+  for (const wx of [-w / 2 + 1, w / 2 - 1]) {
+    ctx.save();
+    ctx.translate(wx, -h * 0.26);
+    ctx.rotate(wheelTurn);
+    ctx.fillRect(-wheelW / 2, -wheelH / 2, wheelW, wheelH);
+    ctx.restore();
+  }
+
+  // Main chassis
+  const bodyGrad = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+  bodyGrad.addColorStop(0, "#0099c2");
+  bodyGrad.addColorStop(0.5, "#00f0ff");
+  bodyGrad.addColorStop(1, "#0099c2");
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.roundRect(-w / 2, -h / 2, w, h, 14);
+  ctx.fill();
+
+  // Center racing stripe
+  ctx.fillStyle = "rgba(255, 42, 133, 0.9)";
+  ctx.fillRect(-5, -h / 2 + 2, 10, h - 6);
+
+  // Dark outline
+  ctx.strokeStyle = "#092130";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-w / 2, -h / 2, w, h, 14);
+  ctx.stroke();
+
+  // Cockpit windshield & roof
+  ctx.fillStyle = "#0e1729";
+  ctx.beginPath();
+  ctx.roundRect(-w * 0.34, -h * 0.18, w * 0.68, h * 0.42, 8);
+  ctx.fill();
+
+  // Windshield highlight
+  ctx.fillStyle = "rgba(180, 245, 255, 0.35)";
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.26, -h * 0.14);
+  ctx.lineTo(w * 0.26, -h * 0.14);
+  ctx.lineTo(w * 0.2, -h * 0.01);
+  ctx.lineTo(-w * 0.2, -h * 0.01);
+  ctx.closePath();
+  ctx.fill();
+
+  // Rear spoiler
+  ctx.fillStyle = "#161b2e";
+  ctx.beginPath();
+  ctx.roundRect(-w * 0.54, h * 0.34, w * 1.08, 10, 4);
+  ctx.fill();
+  ctx.strokeStyle = "#ff2a85";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(-w * 0.5, h * 0.36, w, 6);
+
+  // Headlights
+  ctx.fillStyle = "#f2feff";
+  ctx.fillRect(-w * 0.38, -h / 2 + 2, 10, 5);
+  ctx.fillRect(w * 0.38 - 10, -h / 2 + 2, 10, 5);
+
+  // Taillights
+  ctx.fillStyle = "#ff2a5f";
+  ctx.fillRect(-w * 0.38, h / 2 - 5, 11, 4);
+  ctx.fillRect(w * 0.38 - 11, h / 2 - 5, 11, 4);
+
+  ctx.restore();
+}
+
 function draw() {
   const bounds = getTrackBounds();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -453,6 +643,7 @@ function draw() {
   }
   drawTrack(bounds);
   drawStartAndFinishLines(bounds);
+  drawPlayerCar(bounds);
   drawAtmosphere(bounds);
   drawPlayingHUD();
 }
@@ -479,6 +670,17 @@ window.addEventListener("keydown", (e) => {
       showMenu();
     }
   }
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
+  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
+  if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.up = true;
+  if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = true;
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = false;
+  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
+  if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.up = false;
+  if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") keys.down = false;
 });
 
 window.addEventListener("resize", resizeCanvas);
