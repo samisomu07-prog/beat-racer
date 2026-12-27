@@ -50,6 +50,14 @@ const keys = {
 };
 
 const driftMarks = [];
+const obstacles = [];
+const collisionState = {
+  invulnTimer: 0,
+  shakeTimer: 0,
+  shakeIntensity: 0,
+  spawnTimer: 1.2,
+  hits: 0,
+};
 const driftState = {
   active: false,
   onBeat: false,
@@ -169,6 +177,12 @@ function startGame() {
   driftState.successfulDrifts = 0;
   driftState.sparks.length = 0;
   driftState.smoke.length = 0;
+  obstacles.length = 0;
+  collisionState.invulnTimer = 0;
+  collisionState.shakeTimer = 0;
+  collisionState.shakeIntensity = 0;
+  collisionState.spawnTimer = 1.2;
+  collisionState.hits = 0;
 
   // Reset rhythm state
   rhythm.timer = 0;
@@ -289,6 +303,12 @@ function update(dt) {
     if (rhythm.perfFlash !== 0) {
       rhythm.perfFlash = Math.sign(rhythm.perfFlash) * Math.max(0, Math.abs(rhythm.perfFlash) - dt * 2.6);
     }
+    if (collisionState.invulnTimer > 0) {
+      collisionState.invulnTimer = Math.max(0, collisionState.invulnTimer - dt);
+    }
+    if (collisionState.shakeTimer > 0) {
+      collisionState.shakeTimer = Math.max(0, collisionState.shakeTimer - dt);
+    }
 
     // Acceleration / braking
     const accel = 420;
@@ -387,14 +407,71 @@ function update(dt) {
       if (sm.alpha <= 0) driftState.smoke.splice(i, 1);
     }
 
-    // Clamp car within road boundaries
+    // Clamp car within road boundaries (with collision penalty on wall hit)
     const maxOffset = bounds.roadWidth / 2 - playerCar.width / 2 - 12;
     if (playerCar.offsetX < -maxOffset) {
       playerCar.offsetX = -maxOffset;
-      playerCar.vx = 0;
+      if (Math.abs(playerCar.vx) > 90 && collisionState.invulnTimer <= 0) {
+        applyCollisionPenalty(90, "WALL HIT!", 0.45, 7);
+      }
+      playerCar.vx = Math.abs(playerCar.vx) * 0.35;
     } else if (playerCar.offsetX > maxOffset) {
       playerCar.offsetX = maxOffset;
-      playerCar.vx = 0;
+      if (Math.abs(playerCar.vx) > 90 && collisionState.invulnTimer <= 0) {
+        applyCollisionPenalty(90, "WALL HIT!", 0.45, 7);
+      }
+      playerCar.vx = -Math.abs(playerCar.vx) * 0.35;
+    }
+
+    // Spawn & update track obstacles
+    collisionState.spawnTimer -= dt;
+    if (collisionState.spawnTimer <= 0 && gameState.distance < TRACK_CONFIG.raceDistance - 800) {
+      const lane = Math.floor(Math.random() * TRACK_CONFIG.lanes);
+      obstacles.push({
+        lane,
+        y: -80,
+        width: 58,
+        height: 28,
+        type: Math.random() > 0.45 ? "barrier" : "cone",
+        hit: false,
+      });
+      collisionState.spawnTimer = 1.15 + Math.random() * 0.9;
+    }
+
+    const carX = bounds.left + bounds.roadWidth / 2 + playerCar.offsetX;
+    const carY = canvas.height * playerCar.yRatio;
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const ob = obstacles[i];
+      ob.y += speed * dt;
+      const obX = bounds.left + (ob.lane + 0.5) * bounds.laneWidth;
+
+      if (!ob.hit && collisionState.invulnTimer <= 0) {
+        const dx = Math.abs(carX - obX);
+        const dy = Math.abs(carY - ob.y);
+        if (dx < (playerCar.width + ob.width) * 0.42 && dy < (playerCar.height + ob.height) * 0.42) {
+          ob.hit = true;
+          rhythm.score = Math.max(0, rhythm.score - 50);
+          applyCollisionPenalty(130, "CRASH! -50", 0.9, 12);
+        }
+      }
+
+      if (ob.y > canvas.height + 100) {
+        obstacles.splice(i, 1);
+      }
+    }
+
+    // Check environmental objects near the road edge (pylons / lamps)
+    if (Math.abs(playerCar.offsetX) > maxOffset - 8 && collisionState.invulnTimer <= 0) {
+      for (const item of gameState.scenery) {
+        if (item.type !== "lamp" && item.type !== "pylon") continue;
+        const itemY = item.y - 100;
+        const itemSide = item.side < 0 ? -1 : 1;
+        const carSide = playerCar.offsetX < 0 ? -1 : 1;
+        if (itemSide === carSide && Math.abs(itemY - carY) < 28) {
+          applyCollisionPenalty(70, "GRAZE!", 0.4, 6);
+          break;
+        }
+      }
     }
 
     // Smooth rotation based on lateral velocity (extra tilt when drifting)
@@ -1006,9 +1083,70 @@ function drawDriftMarks() {
   ctx.globalAlpha = 1;
 }
 
+function applyCollisionPenalty(speedLoss, label, invulnSec, shakePx) {
+  playerCar.speed = Math.max(TRACK_CONFIG.minSpeed, playerCar.speed - speedLoss);
+  rhythm.combo = 0;
+  rhythm.perfFlash = -1;
+  rhythm.feedbackText = label;
+  rhythm.feedbackColor = "#ff4d7d";
+  rhythm.feedbackTimer = 0.75;
+  collisionState.invulnTimer = invulnSec;
+  collisionState.shakeTimer = 0.25;
+  collisionState.shakeIntensity = shakePx;
+  collisionState.hits += 1;
+}
+
+function drawObstacles(bounds) {
+  if (gameState.mode !== "playing") return;
+  for (const ob of obstacles) {
+    const x = bounds.left + (ob.lane + 0.5) * bounds.laneWidth;
+    const y = ob.y;
+    ctx.save();
+    ctx.translate(x, y);
+    if (ob.hit) ctx.globalAlpha = 0.35;
+
+    if (ob.type === "barrier") {
+      // Striped neon road barrier
+      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+      ctx.fillRect(-ob.width / 2 + 4, -ob.height / 2 + 5, ob.width, ob.height);
+
+      ctx.fillStyle = "#1c1228";
+      ctx.fillRect(-ob.width / 2, -ob.height / 2, ob.width, ob.height);
+
+      ctx.fillStyle = "#ff2a5f";
+      for (let sx = -ob.width / 2; sx < ob.width / 2; sx += 16) {
+        ctx.fillRect(sx, -ob.height / 2, 8, ob.height);
+      }
+
+      ctx.strokeStyle = "#ff8ca8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-ob.width / 2, -ob.height / 2, ob.width, ob.height);
+    } else {
+      // Glowing hazard cone cluster
+      for (const ox of [-16, 0, 16]) {
+        ctx.fillStyle = "#ff7a18";
+        ctx.beginPath();
+        ctx.arc(ox, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fff5e6";
+        ctx.beginPath();
+        ctx.arc(ox, 0, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+}
+
 function draw() {
   const bounds = getTrackBounds();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.save();
+  if (collisionState.shakeTimer > 0) {
+    const s = collisionState.shakeIntensity * (collisionState.shakeTimer / 0.25);
+    ctx.translate((Math.random() - 0.5) * s * 2, (Math.random() - 0.5) * s * 2);
+  }
 
   drawOffRoadBackground(bounds);
   for (const item of gameState.scenery) {
@@ -1016,9 +1154,12 @@ function draw() {
   }
   drawTrack(bounds);
   drawDriftMarks();
+  drawObstacles(bounds);
   drawStartAndFinishLines(bounds);
   drawPlayerCar(bounds);
   drawBeatFeedback(bounds);
+  ctx.restore();
+
   drawAtmosphere(bounds);
   drawPlayingHUD();
   drawBeatIndicator();
