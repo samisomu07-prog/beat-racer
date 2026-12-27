@@ -210,6 +210,7 @@ function showLevel1Victory() {
 function continueToLevel2() {
   gameState.mode = "playing";
   gameState.level = 2;
+  rhythm.beatInterval = 60 / 132;
   level1Modal.classList.add("hidden");
   touchControls.classList.remove("hidden");
 }
@@ -257,6 +258,7 @@ function startGame() {
   collisionState.hits = 0;
 
   // Reset rhythm state
+  rhythm.beatInterval = 60 / RHYTHM_CONFIG.bpm;
   rhythm.timer = 0;
   rhythm.beatIndex = 0;
   rhythm.beatPhase = 0;
@@ -501,20 +503,29 @@ function update(dt) {
       playerCar.vx = -Math.abs(playerCar.vx) * 0.35;
     }
 
-    // Spawn & update track obstacles
+    // Spawn & update track obstacles (more variety in Level 2+)
     collisionState.spawnTimer -= dt;
     if (collisionState.spawnTimer <= 0 && gameState.distance < TRACK_CONFIG.raceDistance - 800) {
       const lane = Math.floor(Math.random() * TRACK_CONFIG.lanes);
+      const roll = Math.random();
+      let type = roll > 0.45 ? "barrier" : "cone";
+      if (gameState.level >= 2 && roll < 0.28) {
+        type = "boost"; // dynamic road boost pad
+      } else if (gameState.level >= 2 && roll > 0.78) {
+        type = "sweeper"; // moving obstacle
+      }
       obstacles.push({
         lane,
+        offsetX: (lane + 0.5) / TRACK_CONFIG.lanes, // used by sweeper
+        dir: Math.random() > 0.5 ? 1 : -1,
         y: -80,
-        width: 58,
-        height: 28,
-        type: Math.random() > 0.45 ? "barrier" : "cone",
+        width: type === "boost" ? 68 : 58,
+        height: type === "boost" ? 44 : 28,
+        type,
         hit: false,
       });
-      const levelRate = gameState.level === 1 ? 1.9 : gameState.level === 2 ? 1.4 : 1.05;
-      collisionState.spawnTimer = levelRate + Math.random() * 0.65;
+      const levelRate = gameState.level === 1 ? 1.9 : gameState.level === 2 ? 1.35 : 1.0;
+      collisionState.spawnTimer = levelRate + Math.random() * 0.55;
     }
 
     const carX = bounds.left + bounds.roadWidth / 2 + playerCar.offsetX;
@@ -522,15 +533,32 @@ function update(dt) {
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const ob = obstacles[i];
       ob.y += speed * dt;
-      const obX = bounds.left + (ob.lane + 0.5) * bounds.laneWidth;
+      if (ob.type === "sweeper") {
+        ob.offsetX += ob.dir * dt * 0.26;
+        if (ob.offsetX < 0.16) { ob.offsetX = 0.16; ob.dir = 1; }
+        if (ob.offsetX > 0.84) { ob.offsetX = 0.84; ob.dir = -1; }
+      }
+      const obX = ob.type === "sweeper"
+        ? bounds.left + ob.offsetX * bounds.roadWidth
+        : bounds.left + (ob.lane + 0.5) * bounds.laneWidth;
 
-      if (!ob.hit && collisionState.invulnTimer <= 0) {
+      if (!ob.hit) {
         const dx = Math.abs(carX - obX);
         const dy = Math.abs(carY - ob.y);
         if (dx < (playerCar.width + ob.width) * 0.42 && dy < (playerCar.height + ob.height) * 0.42) {
-          ob.hit = true;
-          rhythm.score = Math.max(0, rhythm.score - 50);
-          applyCollisionPenalty(130, "CRASH! -50", 0.9, 12);
+          if (ob.type === "boost") {
+            ob.hit = true;
+            playerCar.speed = Math.min(TRACK_CONFIG.maxSpeed, playerCar.speed + 110);
+            rhythm.score += 100;
+            rhythm.perfFlash = 1;
+            rhythm.feedbackText = "BOOST PAD! +100";
+            rhythm.feedbackColor = "#00ffaa";
+            rhythm.feedbackTimer = 0.65;
+          } else if (collisionState.invulnTimer <= 0) {
+            ob.hit = true;
+            rhythm.score = Math.max(0, rhythm.score - 50);
+            applyCollisionPenalty(130, "CRASH! -50", 0.9, 12);
+          }
         }
       }
 
@@ -580,6 +608,11 @@ function update(dt) {
       return;
     }
     gameState.level = prog < 0.34 ? 1 : prog < 0.67 ? 2 : 3;
+    if (gameState.level === 2) {
+      rhythm.beatInterval = 60 / 132;
+    } else if (gameState.level === 3) {
+      rhythm.beatInterval = 60 / 144;
+    }
     if (gameState.distance >= TRACK_CONFIG.raceDistance) {
       finishRace();
     }
@@ -607,13 +640,27 @@ function drawOffRoadBackground(bounds) {
   const w = canvas.width;
   const h = canvas.height;
 
-  // Deep night racing terrain gradient
+  // Deep night racing terrain gradient (shifts with level)
   const bgGrad = ctx.createLinearGradient(0, 0, w, 0);
-  bgGrad.addColorStop(0, "#090d1f");
-  bgGrad.addColorStop(0.3, "#101633");
-  bgGrad.addColorStop(0.5, "#151a38");
-  bgGrad.addColorStop(0.7, "#101633");
-  bgGrad.addColorStop(1, "#090d1f");
+  if (gameState.level === 2) {
+    bgGrad.addColorStop(0, "#140924");
+    bgGrad.addColorStop(0.3, "#21113b");
+    bgGrad.addColorStop(0.5, "#2b1448");
+    bgGrad.addColorStop(0.7, "#21113b");
+    bgGrad.addColorStop(1, "#140924");
+  } else if (gameState.level === 3) {
+    bgGrad.addColorStop(0, "#1f0814");
+    bgGrad.addColorStop(0.3, "#300d20");
+    bgGrad.addColorStop(0.5, "#3b1026");
+    bgGrad.addColorStop(0.7, "#300d20");
+    bgGrad.addColorStop(1, "#1f0814");
+  } else {
+    bgGrad.addColorStop(0, "#090d1f");
+    bgGrad.addColorStop(0.3, "#101633");
+    bgGrad.addColorStop(0.5, "#151a38");
+    bgGrad.addColorStop(0.7, "#101633");
+    bgGrad.addColorStop(1, "#090d1f");
+  }
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
 
@@ -1220,13 +1267,42 @@ function applyCollisionPenalty(speedLoss, label, invulnSec, shakePx) {
 function drawObstacles(bounds) {
   if (gameState.mode !== "playing") return;
   for (const ob of obstacles) {
-    const x = bounds.left + (ob.lane + 0.5) * bounds.laneWidth;
+    const x = ob.type === "sweeper"
+      ? bounds.left + ob.offsetX * bounds.roadWidth
+      : bounds.left + (ob.lane + 0.5) * bounds.laneWidth;
     const y = ob.y;
     ctx.save();
     ctx.translate(x, y);
     if (ob.hit) ctx.globalAlpha = 0.35;
 
-    if (ob.type === "barrier") {
+    if (ob.type === "boost") {
+      // Glowing green/cyan chevron boost pad
+      ctx.fillStyle = "rgba(0, 255, 170, 0.16)";
+      ctx.strokeStyle = "#00ffaa";
+      ctx.lineWidth = 2;
+      ctx.fillRect(-ob.width / 2, -ob.height / 2, ob.width, ob.height);
+      ctx.strokeRect(-ob.width / 2, -ob.height / 2, ob.width, ob.height);
+      ctx.beginPath();
+      for (const cy of [-8, 8]) {
+        ctx.moveTo(-18, cy + 6);
+        ctx.lineTo(0, cy - 6);
+        ctx.lineTo(18, cy + 6);
+      }
+      ctx.stroke();
+    } else if (ob.type === "sweeper") {
+      // Moving amber hazard drone
+      ctx.fillStyle = "#1b1428";
+      ctx.strokeStyle = "#ffb830";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-ob.width / 2, -ob.height / 2, ob.width, ob.height, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#ffb830";
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (ob.type === "barrier") {
       // Striped neon road barrier
       ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
       ctx.fillRect(-ob.width / 2 + 4, -ob.height / 2 + 5, ob.width, ob.height);
